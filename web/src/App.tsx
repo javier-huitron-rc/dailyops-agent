@@ -1,73 +1,54 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { post, useAgent } from "./api";
-import { caseTitle, nextTask, useAgentStatus } from "./agent";
+import { nextTask, useAgentStatus, type AgentStatus } from "./agent";
+import { listCases } from "./case";
 import { dateTime } from "./format";
-import { Activity } from "./components/Activity";
 import { CaseView } from "./components/CaseView";
 import { Cockpit } from "./components/Cockpit";
-import { Decisions, type Decision } from "./components/Decisions";
-import { InboxPanel } from "./components/InboxPanel";
-import { AuditLog, Outbox, Quotes, Shipments } from "./components/Records";
+import type { Decision } from "./components/Decisions";
+import { Queue } from "./components/Queue";
+import { Quotes, Shipments } from "./components/Records";
+import { Results } from "./components/Results";
 
-type Tab = "actividad" | "cotizaciones" | "embarques" | "correos" | "bitacora";
+type View = "trabajo" | "cotizaciones" | "embarques" | "resultados";
 type Notice = { text: string; bad?: boolean };
+const VIEWS: [View, string][] = [["trabajo", "Trabajo"], ["cotizaciones", "Cotizaciones"], ["embarques", "Embarques"], ["resultados", "Resultados"]];
+
+/** En pantallas angostas se ve la lista o un caso, no ambos. Mismo corte que en styles.css. */
+function useNarrow() {
+  const [query] = useState(() => window.matchMedia("(max-width: 760px)"));
+  const [narrow, setNarrow] = useState(query.matches);
+  useEffect(() => {
+    const update = () => setNarrow(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, [query]);
+  return narrow;
+}
 
 export default function App() {
+  const narrow = useNarrow();
   const { health, inbox, state, timeline, audit, connected, playing } = useAgent();
   const status = useAgentStatus({ timeline, inbox, state, playing, connected, live: health?.mode === "live" });
-  const [tab, setTab] = useState<Tab>("actividad");
-  const [selected, setSelected] = useState<string | null>(null);
-  const [starting, setStarting] = useState<Set<string>>(new Set());
+  const [view, setView] = useState<View>("trabajo");
+  const [selected, setSelected] = useState<string | null>(null); // null = la pantalla sigue al agente
+  const [starting, setStarting] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [autopilot, setAutopilot] = useState(false);
-  const main = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
 
+  const cases = useMemo(() => (inbox ? listCases(inbox, state, timeline) : null), [inbox, state, timeline]);
+  const ownerOf = (caseId?: string | null) => (caseId && cases?.find((c) => c.caseIds.has(caseId))?.id) || null;
   const paused = !!state?.paused;
-  const approvals = state?.approvals ?? [];
-  const pending = approvals.filter((a) => a.status === "pendiente").length;
   const working = status.mood === "working";
-
-  useEffect(() => {
-    if (!confirmReset) return;
-    const t = setTimeout(() => setConfirmReset(false), 4000);
-    return () => clearTimeout(t);
-  }, [confirmReset]);
-
-  useEffect(() => {
-    if (!notice || notice.bad) return;
-    const t = setTimeout(() => setNotice(null), 4500);
-    return () => clearTimeout(t);
-  }, [notice]);
-
-  useEffect(() => {
-    document.title = `${working ? "Trabajando · " : pending ? `(${pending}) Por decidir · ` : ""}DailyPilot`;
-  }, [working, pending]);
-
-  // Un asunto queda "en fila" desde el clic hasta que aparece su primer paso.
-  useEffect(() => {
-    setStarting((s) => {
-      const left = [...s].filter((id) => !timeline.some((e) => e.case_id === `CASE-${id}`));
-      return left.length === s.size ? s : new Set(left);
-    });
-  }, [timeline]);
-
-  async function attempt(action: () => Promise<unknown>, done?: string) {
-    try { await action(); setNotice(done ? { text: done } : null); return true; }
-    catch (e) { setNotice({ text: e instanceof Error ? e.message : String(e), bad: true }); return false; }
-  }
-
-  async function start(kind: "email" | "tracking", id: string) {
-    setStarting((s) => new Set(s).add(id));
-    const ok = await attempt(() => post(`/run/${kind}/${id}`));
-    if (!ok) setStarting((s) => { const n = new Set(s); n.delete(id); return n; });
-    return ok;
-  }
+  const toDecide = cases?.filter((c) => c.group === "decide").sort((a, b) => a.updated - b.updated) ?? [];
+  const toWork = cases?.filter((c) => c.group === "agent") ?? [];
 
   // Piloto automático: toma el siguiente asunto cuando el agente queda libre. Ante un error se apaga solo.
-  const task = autopilot && connected && !paused && !playing && !working && starting.size === 0 ? nextTask(inbox, state) : null;
+  const available = connected && !paused ? nextTask(inbox, state) : null;
+  const task = autopilot && !playing && !working && !starting ? available : null;
   const taskId = task?.id;
-  const shown = task ? { ...status, mood: "idle" as const, headline: "Tomando el siguiente asunto", detail: caseTitle(`CASE-${task.id}`, inbox), caseId: null } : status;
   useEffect(() => {
     if (!task) return;
     const t = setTimeout(async () => { if (!(await start(task.kind, task.id))) setAutopilot(false); }, 1400);
@@ -76,89 +57,127 @@ export default function App() {
   const lastError = timeline.at(-1)?.type === "error" ? timeline.at(-1)!.id : null;
   useEffect(() => { if (lastError) setAutopilot(false); }, [lastError]);
 
-  function showAll() { setSelected(null); setTab("actividad"); }
-  function select(id: string) {
-    setSelected(id);
-    // En pantallas angostas el detalle queda debajo de la bandeja.
-    if (window.matchMedia("(max-width: 760px)").matches) requestAnimationFrame(() => main.current?.scrollIntoView());
-    else window.scrollTo({ top: 0 });
-  }
-  function openCase(caseId: string) {
-    if (caseId.startsWith("CASE-RELOJ")) showAll(); else select(caseId.replace(/^CASE-/, ""));
-  }
+  // Sin una elección de la persona: el caso en el que trabaja el agente, luego lo que hay que decidir, luego lo último.
+  const activeId = working ? ownerOf(status.caseId) : task ? ownerOf(`CASE-${task.id}`) : null;
+  const shown = selected ?? (narrow ? null : activeId ?? toDecide[0]?.id ?? ownerOf(timeline.at(-1)?.case_id));
+  const activeTitle = cases?.find((c) => c.id === activeId)?.title;
+  const banner: AgentStatus =
+    task ? { ...status, mood: "working", phase: 0, headline: "Tomando el siguiente caso", detail: activeTitle ?? "", caseId: null }
+    : working ? { ...status, detail: activeTitle ?? status.detail }
+    : status.mood === "waiting" ? { ...status, headline: toDecide.length === 1 ? "Un caso necesita tu decisión" : `${toDecide.length} casos necesitan tu decisión`, detail: "El agente ya dejó todo listo." }
+    : status.mood === "idle" && toWork.length ? { ...status, detail: toWork.length === 1 ? "Hay un caso por atender." : `Hay ${toWork.length} casos por atender.` }
+    : status;
 
+  // El clic en "atender" queda ocupado hasta que aparece el primer paso.
+  useEffect(() => { if (starting && timeline.some((e) => e.case_id === `CASE-${starting}`)) setStarting(null); }, [timeline, starting]);
+  useEffect(() => {
+    if (!confirmReset) return;
+    const t = setTimeout(() => setConfirmReset(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmReset]);
+  useEffect(() => {
+    if (!notice || notice.bad) return;
+    const t = setTimeout(() => setNotice(null), 4500);
+    return () => clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    document.title = `${working ? "Trabajando · " : toDecide.length ? `(${toDecide.length}) Por decidir · ` : ""}DailyPilot`;
+  }, [working, toDecide.length]);
+
+  // El menú se cierra al hacer clic fuera o con Escape.
+  useEffect(() => {
+    const close = (e: Event) => {
+      if (!menu.current?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !menu.current.contains(e.target as Node)) menu.current.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
+  }, []);
+
+  async function attempt(action: () => Promise<unknown>, done?: string) {
+    try { await action(); setNotice(done ? { text: done } : null); return true; }
+    catch (e) { setNotice({ text: e instanceof Error ? e.message : String(e), bad: true }); return false; }
+  }
+  async function start(kind: "email" | "tracking", id: string) {
+    setStarting(id);
+    const ok = await attempt(() => post(`/run/${kind}/${id}`));
+    if (!ok) setStarting(null);
+    return ok;
+  }
+  const decide = (id: string, d: Decision) =>
+    attempt(() => post(`/approvals/${id}`, d), d.decision === "approve" ? "Aprobado y enviado al cliente." : "Rechazado. Quedó en la bitácora.");
+
+  function open(id: string) { setSelected(id); setView("trabajo"); window.scrollTo({ top: 0 }); }
+  function follow() { setSelected(null); setView("trabajo"); }
+  const fromMenu = (action: () => void) => () => { if (menu.current) menu.current.open = false; action(); };
   const reset = () => {
     if (!confirmReset) return setConfirmReset(true);
-    setConfirmReset(false); setAutopilot(false); setStarting(new Set()); showAll();
+    if (menu.current) menu.current.open = false;
+    setConfirmReset(false); setAutopilot(false); setStarting(null); follow();
     attempt(() => post("/reset"), "Todo volvió al inicio.");
   };
-  const decide = (id: string, d: Decision) =>
-    attempt(() => post(`/approvals/${id}`, d), d.decision === "approve" ? "Aprobado. El agente continúa." : "Rechazado. Quedó en la bitácora.");
-
-  const m = state?.metrics;
-  const tabs: [Tab, string, number?][] = [
-    ["actividad", "Actividad"],
-    ["cotizaciones", "Cotizaciones", state?.quotes.length],
-    ["embarques", "Embarques", state?.shipments.length],
-    ["correos", "Correos del agente", state?.outbox.length],
-    ["bitacora", "Bitácora", audit.length],
-  ];
 
   return (
     <div className="app">
       <div className="bridge">
         <header className="topbar">
           <h1>DailyPilot</h1>
-          <p className="small">{health && (health.mode === "live" ? "Con Claude" : "Modo guion")}{state?.sim_now && ` · reloj ${dateTime(state.sim_now)}`}</p>
-          <div className="topbar-actions">
-            <button className="quiet" disabled={!connected} onClick={() => { showAll(); attempt(() => post("/run/clock", { hours: 24 })); }}>Avanzar 24 h</button>
-            <button className="quiet" disabled={!connected} onClick={() => attempt(() => post("/pause", { paused: !paused }))}>{paused ? "Reanudar" : "Pausar"}</button>
-            <button className="quiet" disabled={!connected} onClick={reset}>{confirmReset ? "Confirmar reinicio" : "Reiniciar"}</button>
-            <button className="quiet" disabled={!connected} onClick={() => { setAutopilot(false); showAll(); attempt(() => post("/run/demo")); }}>Correr demo</button>
-          </div>
+          <nav aria-label="Secciones">
+            {VIEWS.map(([id, text]) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>{text}</button>)}
+          </nav>
+          <details className="menu" ref={menu}>
+            <summary>Opciones de la demo</summary>
+            <div className="menu-list">
+              <p className="small muted">{health && (health.mode === "live" ? "Con Claude" : "Modo guion")}{state?.sim_now && ` · reloj ${dateTime(state.sim_now)}`}</p>
+              <button disabled={!connected} onClick={fromMenu(() => { setAutopilot(false); follow(); attempt(() => post("/run/demo")); })}><strong>Correr la demo completa</strong><span>Recorre todo y aprueba los precios por ti</span></button>
+              <button disabled={!connected} onClick={fromMenu(() => { follow(); attempt(() => post("/run/clock", { hours: 24 })); })}><strong>Avanzar 24 horas</strong><span>Simula un día para ver los recordatorios</span></button>
+              <button disabled={!connected} onClick={fromMenu(() => attempt(() => post("/pause", { paused: !paused })))}><strong>{paused ? "Reanudar al agente" : "Pausar al agente"}</strong><span>{paused ? "Vuelve a actuar" : "No actúa en ningún caso"}</span></button>
+              <button disabled={!connected} onClick={reset}><strong>{confirmReset ? "Sí, borrar el avance" : "Reiniciar"}</strong><span>{confirmReset ? "Haz clic otra vez para confirmar" : "Regresa todo al inicio"}</span></button>
+            </div>
+          </details>
         </header>
-        <Cockpit status={shown} pending={pending} onDecisions={() => document.getElementById("decisions-h")?.scrollIntoView({ block: "start" })} onOpen={openCase}>
-          <button className="autopilot" role="switch" aria-checked={autopilot} disabled={!connected || paused}
-            onClick={() => { if (!autopilot) showAll(); setAutopilot(!autopilot); }}>
-            <span className="switch" aria-hidden="true" />
-            <span><strong>Piloto automático</strong><small>{autopilot ? "Atiende la bandeja solo" : "Tú eliges qué atiende"}</small></span>
-          </button>
+        <Cockpit status={banner}>
+          {working && activeId && (shown !== activeId || view !== "trabajo") && <button className="btn btn-ghost" onClick={() => narrow ? open(activeId) : follow()}>Ver qué hace</button>}
+          {connected && paused && <button className="btn btn-beam" onClick={() => attempt(() => post("/pause", { paused: false }))}>Reanudar</button>}
+          {autopilot
+            ? <button className="btn btn-ghost" onClick={() => setAutopilot(false)}>{working || task ? "Detener después de este" : "Dejar de avanzar solo"}</button>
+            : available && !working && !paused && <button className={`btn ${toDecide.length ? "btn-ghost" : "btn-beam"}`} onClick={() => { follow(); setAutopilot(true); }}>{timeline.length ? "Seguir trabajando" : "Empezar a trabajar"}</button>}
+          {toDecide.length > 0 && !(view === "trabajo" && toDecide.some((c) => c.id === shown)) && (
+            <button className="btn btn-decide" onClick={() => open(toDecide[0].id)}>{toDecide.length === 1 ? "Decidir" : `Decidir (${toDecide.length})`}</button>
+          )}
         </Cockpit>
       </div>
 
-      {m && (
-        <dl className="metrics">
-          <div><dt>Cotizaciones enviadas</dt><dd key={m.cotizaciones_enviadas} className="bump">{m.cotizaciones_enviadas}</dd></div>
-          <div><dt>Del correo a la cotización</dt><dd>{m.minutos_promedio_correo_a_cotizacion === null ? "Sin datos" : m.minutos_promedio_correo_a_cotizacion < 1 ? "< 1 min" : `${m.minutos_promedio_correo_a_cotizacion} min`}</dd><dd className="metric-note">Meta: menos de 15 min más la aprobación. Hoy: {m.referencia_hoy}</dd></div>
-          <div><dt>Sin captura manual</dt><dd key={m.cotizaciones_sin_captura_manual} className="bump">{m.cotizaciones_sin_captura_manual}</dd></div>
-          <div><dt>Escalados</dt><dd key={m.escalamientos} className="bump">{m.escalamientos}</dd></div>
-        </dl>
+      {view === "trabajo" && (
+        <div className={`work${selected ? " has-selection" : ""}`}>
+          <Queue cases={cases} shown={shown} activeId={activeId} activity={banner.headline} onSelect={open} />
+          {/* Al interactuar con un caso se queda fijo, para que el agente no lo cambie a media decisión. */}
+          <main className="panel" onPointerDown={() => shown && setSelected(shown)} onFocusCapture={() => shown && setSelected(shown)}>
+            {shown ? (
+              <CaseView key={shown} id={shown} inbox={inbox} state={state} timeline={timeline} status={status} disabled={!connected || paused || !!starting}
+                onBack={() => setSelected(null)} onRun={start} onDecide={decide} />
+            ) : (
+              <div className="welcome">
+                <h2>Así trabaja DailyPilot</h2>
+                <ol>
+                  <li><strong>El agente atiende</strong> los correos y avisos de tracking, uno por uno.</li>
+                  <li><strong>Tú decides</strong> los precios y los avisos delicados. Nada de eso sale sin tu aprobación.</li>
+                  <li><strong>El equipo recibe</strong> lo que el agente no debe resolver solo.</li>
+                </ol>
+                <p className="muted">Empieza con el botón de arriba, o abre un caso de la lista para atenderlo tú a tu ritmo.</p>
+              </div>
+            )}
+          </main>
+        </div>
       )}
-
-      <div className="layout">
-        <InboxPanel inbox={inbox} timeline={timeline} approvals={approvals} selected={selected} activeCase={working ? status.caseId : null}
-          starting={starting} disabled={!connected} onSelect={select} onRun={(kind, id) => { showAll(); start(kind, id); }} />
-        <main className="panel" ref={main}>
-          <nav className="tabs" aria-label="Vistas">
-            {tabs.map(([id, text, n]) => (
-              <button key={id} aria-current={!selected && tab === id ? "page" : undefined} onClick={() => { setSelected(null); setTab(id); }}>{text}{n ? <span className="muted"> {n}</span> : null}</button>
-            ))}
-          </nav>
-          {selected ? (
-            <CaseView key={selected} id={selected} inbox={inbox} state={state} timeline={timeline} status={status} disabled={!connected || starting.size > 0}
-              backTo={tabs.find(([t]) => t === tab)![1]} onBack={() => setSelected(null)} onRun={start} />
-          ) : (
-            <>
-              {tab === "actividad" && <Activity timeline={timeline} inbox={inbox} approvals={approvals} status={status} onOpen={select} />}
-              {tab === "cotizaciones" && <Quotes items={state?.quotes ?? []} timeline={timeline} onOpen={select} />}
-              {tab === "embarques" && <Shipments items={state?.shipments ?? []} onOpen={select} />}
-              {tab === "correos" && <Outbox items={state?.outbox ?? []} />}
-              {tab === "bitacora" && <AuditLog items={audit} />}
-            </>
-          )}
+      {view !== "trabajo" && (
+        <main className="panel single">
+          {view === "cotizaciones" && <div className="page"><h2>Cotizaciones</h2><Quotes items={state?.quotes ?? []} timeline={timeline} onOpen={(id) => open(caseOf(id))} /></div>}
+          {view === "embarques" && <div className="page"><h2>Embarques</h2><Shipments items={state?.shipments ?? []} onOpen={(id) => open(caseOf(id))} /></div>}
+          {view === "resultados" && <Results metrics={state?.metrics} audit={audit} outbox={state?.outbox ?? []} />}
         </main>
-        <Decisions state={state} inbox={inbox} timeline={timeline} onDecide={decide} onOpen={openCase} />
-      </div>
+      )}
 
       {notice && (
         <div className={`toast${notice.bad ? " is-bad" : ""}`} role={notice.bad ? "alert" : "status"}>
@@ -168,4 +187,10 @@ export default function App() {
       )}
     </div>
   );
+
+  /** De una cotización o embarque al renglón de la lista que lo contiene. */
+  function caseOf(id: string) {
+    const quote = state?.quotes.find((q) => q.id === id || q.shipment_id === id);
+    return cases?.find((c) => c.id === quote?.source_email_id)?.id ?? id;
+  }
 }

@@ -1,10 +1,9 @@
-import { useState, type ReactNode } from "react";
-import type { Approval, AppState, Escalation, Inbox, Quote, Shipment, SuggestedCosts, TimelineEvent, TrackingEvent } from "../types";
+import { useState } from "react";
+import type { Approval, AppState, Escalation, Inbox, Shipment, SuggestedCosts, TimelineEvent, TrackingEvent } from "../types";
 import { date, dateTime, label, usd } from "../format";
 
 export type Decision = { decision: "approve" | "reject"; adjusted_sell_usd?: number; comment?: string };
 type Decide = (id: string, d: Decision) => Promise<boolean>;
-type OpenCase = (caseId: string) => void;
 
 /** Igual que `margen_minimo` en data/config.json; la API no lo expone. */
 const MIN_MARGIN_PCT = 10;
@@ -168,88 +167,45 @@ function NoticeDecision({ approval, tracking, shipment, escalation, busy, decide
   );
 }
 
-function ApprovalCard({ approval, title, sub, open, onToggle, onOpen, onDecide, children }: {
-  approval: Approval; title: string; sub: string; open: boolean; onToggle: () => void; onOpen: OpenCase; onDecide: Decide;
-  children: (busy: boolean, decide: (d: Decision) => void) => ReactNode;
+/** La decisión pendiente, dentro de su caso. */
+export function DecisionBox({ approval, state, inbox, timeline, onDecide }: {
+  approval: Approval; state: AppState | null; inbox: Inbox | null; timeline: TimelineEvent[]; onDecide: Decide;
 }) {
   const [busy, setBusy] = useState(false);
   const decide = async (d: Decision) => { setBusy(true); if (!(await onDecide(approval.id, d))) setBusy(false); };
+  const quote = state?.quotes.find((q) => q.id === approval.ref_id);
   return (
-    <article className={`card card-wait${open ? " is-open" : ""}`}>
-      <button className="card-head" aria-expanded={open} onClick={onToggle}>
-        <span className="small card-kind">{approval.kind === "costos_cotizacion" ? "Precio" : "Aviso al cliente"} · {label(approval.role)}</span>
-        <strong>{title}</strong>
-        <span className="small muted">{sub}</span>
-      </button>
-      {/* Se oculta en vez de desmontarse para no perder un precio a medio ajustar. */}
-      <div className="card-body" hidden={!open}>
-        {children(busy, decide)}
-        <button className="link small self-start" onClick={() => onOpen(approval.case_id)} aria-label={`Ver caso de ${approval.ref_id}`}>Ver cómo llegó aquí el agente</button>
-      </div>
-    </article>
+    <section className="action action-decide">
+      <header>
+        <h3>{approval.kind === "costos_cotizacion" ? "¿Apruebas este precio?" : "¿Enviamos este aviso al cliente?"}</h3>
+        <p className="small muted">Decide {label(approval.role)}</p>
+      </header>
+      {approval.kind === "aviso_cliente_incidencia" ? (
+        <NoticeDecision approval={approval} tracking={inbox?.tracking.find((t) => `CASE-${t.id}` === approval.case_id)} shipment={state?.shipments.find((s) => s.id === approval.ref_id)}
+          escalation={state?.escalations?.findLast((e) => e.caso_id === approval.ref_id)} busy={busy} decide={decide} />
+      ) : approval.payload ? (
+        <PriceDecision id={approval.id} costs={approval.payload} busy={busy} decide={decide}
+          evidence={timeline.findLast((e) => e.ref_id === approval.ref_id && e.data?.precio_sugerido_usd !== undefined)?.data}
+          recipient={inbox?.emails.find((m) => m.id === quote?.source_email_id)?.from} />
+      ) : <p>{approval.summary}</p>}
+    </section>
   );
 }
 
-function EscalationItem({ e }: { e: Escalation }) {
+/** El agente se detuvo: qué necesita del equipo y qué opciones hay. */
+export function EscalationBox({ who, what, escalation }: { who: string; what: string; escalation?: Escalation }) {
   return (
-    <details className="escalation">
-      <summary>
-        <span className="small muted">{e.roles.map(label).join(" y ")} · {e.caso_id}</span>
-        <strong>{e.que_paso}</strong>
-        {e.vence && <span className="small text-bad">Antes del {dateTime(e.vence)}</span>}
-      </summary>
-      <dl>
-        <div><dt>Qué se necesita</dt><dd>{e.que_necesita}</dd></div>
-        <div><dt>Por qué no actuó el agente</dt><dd>{e.por_que_no_actuo}</dd></div>
-        <div><dt>Opciones</dt><dd><ul className="options">{e.opciones.map((o) => <li key={o}>{o}</li>)}</ul></dd></div>
-        <div><dt>Qué revisó</dt><dd>{e.que_reviso}</dd></div>
-      </dl>
-    </details>
-  );
-}
-
-const route = (x?: Quote | Shipment) => x && `${x.origin || "Sin origen"} → ${x.destination || "Sin destino"}`;
-
-type Props = { state: AppState | null; inbox: Inbox | null; timeline: TimelineEvent[]; onDecide: Decide; onOpen: OpenCase };
-
-export function Decisions({ state, inbox, timeline, onDecide, onOpen }: Props) {
-  const [chosen, setChosen] = useState<string | null>(null);
-  const pending = state?.approvals.filter((a) => a.status === "pendiente") ?? [];
-  const openId = chosen === "none" ? null : pending.some((a) => a.id === chosen) ? chosen : pending[0]?.id;
-
-  const all = state?.escalations ?? [];
-  const notices = new Set(pending.filter((a) => a.kind === "aviso_cliente_incidencia").map((a) => a.ref_id));
-  // Con un aviso pendiente del mismo embarque, el escalamiento se muestra dentro de esa tarjeta.
-  const escalations = all.map((e, i) => ({ e, key: `${i}-${e.caso_id}` })).filter(({ e }) => !notices.has(e.caso_id)).reverse();
-
-  return (
-    <section className="panel decisions" aria-labelledby="decisions-h">
-      <h2 id="decisions-h">Por decidir{pending.length > 0 && <span className="count">{pending.length}</span>}</h2>
-      {pending.length === 0 && <p className="empty">Nada espera tu decisión. Cuando el agente necesite un sí, aparecerá aquí.</p>}
-      {pending.map((a) => {
-        const quote = state?.quotes.find((q) => q.id === a.ref_id);
-        const shipment = state?.shipments.find((s) => s.id === a.ref_id);
-        const tracking = inbox?.tracking.find((t) => `CASE-${t.id}` === a.case_id);
-        return (
-          <ApprovalCard key={`${a.id}-${a.created_at}`} approval={a} open={openId === a.id} onToggle={() => setChosen(openId === a.id ? "none" : a.id)} onOpen={onOpen} onDecide={onDecide}
-            title={a.kind === "costos_cotizacion" ? route(quote) ?? a.ref_id : tracking ? `${label(tracking.event_type)}, ${route(shipment) ?? a.ref_id}` : a.ref_id}
-            sub={[a.ref_id, a.kind === "costos_cotizacion" ? quote?.equipment : shipment?.carrier, a.kind === "costos_cotizacion" ? quote?.commodity : null].filter(Boolean).join(" · ")}>
-            {(busy, decide) => a.kind === "aviso_cliente_incidencia"
-              ? <NoticeDecision approval={a} tracking={tracking} shipment={shipment} escalation={all.findLast((e) => e.caso_id === a.ref_id)} busy={busy} decide={decide} />
-              : a.payload
-              ? <PriceDecision id={a.id} costs={a.payload} busy={busy} decide={decide}
-                  evidence={timeline.findLast((e) => e.ref_id === a.ref_id && e.data?.precio_sugerido_usd !== undefined)?.data}
-                  recipient={inbox?.emails.find((m) => m.id === quote?.source_email_id)?.from} />
-              : <p>{a.summary}</p>}
-          </ApprovalCard>
-        );
-      })}
-      {escalations.length > 0 && (
-        <div className="escalations">
-          <h2>En manos de una persona<span className="count count-bad">{escalations.length}</span></h2>
-          <p className="small muted">El agente se detuvo y pasó estos casos.</p>
-          {escalations.map(({ e, key }) => <EscalationItem key={key} e={e} />)}
-        </div>
+    <section className="action action-team">
+      <header>
+        <h3>Lo tiene {who}</h3>
+        {escalation?.vence && <p className="text-bad">Antes del {dateTime(escalation.vence)}</p>}
+      </header>
+      <p>{what}</p>
+      {escalation && (
+        <>
+          <p><strong>Por qué se detuvo el agente.</strong> {escalation.por_que_no_actuo}</p>
+          <div><strong>Opciones</strong><ul className="options">{escalation.opciones.map((o) => <li key={o}>{o}</li>)}</ul></div>
+        </>
       )}
     </section>
   );
