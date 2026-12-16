@@ -1,0 +1,34 @@
+[
+  {
+    "id": "NAV-01",
+    "nombre": "Naviera Pacífico Azul DEMO",
+    "modo": "MARITIMO"
+  },
+  {
+    "id": "NAV-02",
+    "nombre": "Oceanline Express DEMO",
+    "modo": "MARITIMO"
+  },
+  {
+    "id": "NAV-03",
+    "nombre": "Transmar Global DEMO",
+    "modo": "MARITIMO"
+  },
+  {
+    "id": "NAV-04",
+    "nombre": "Atlántica Shipping DEMO",
+    "modo": "MARITIMO"
+  },
+  {
+    "id": "AER-01",
+    "nombre": "AeroCarga Norte DEMO",
+    "modo": "AEREO",
+    "prefijo_awb": "901"
+  },
+  {
+    "id": "AER-02",
+    "nombre": "SkyFreight Pacífico DEMO",
+    "modo": "AEREO",
+    "prefijo_awb": "902"
+  }
+]

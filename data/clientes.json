@@ -1,0 +1,56 @@
+[
+  {
+    "id": "CLI-001",
+    "razon_social": "Aceros del Norte DEMO S.A. de C.V.",
+    "tipo": "CLIENTE",
+    "credito": {
+      "aprobado": true,
+      "dias": 30,
+      "limite_usd": 150000
+    },
+    "ejecutivo_ventas": "U-VEN-01",
+    "idioma": "es",
+    "contactos_registrados": [
+      {
+        "nombre": "Contacto Compras Aceros DEMO",
+        "correo": "compras@acerosnorte-demo.example"
+      }
+    ]
+  },
+  {
+    "id": "CLI-002",
+    "razon_social": "Refacciones Bajío DEMO S.A. de C.V.",
+    "tipo": "CLIENTE",
+    "credito": {
+      "aprobado": true,
+      "dias": 15,
+      "limite_usd": 60000
+    },
+    "ejecutivo_ventas": "U-VEN-02",
+    "idioma": "es",
+    "contactos_registrados": [
+      {
+        "nombre": "Contacto Logística Refacciones DEMO",
+        "correo": "logistica@refaccionesbajio-demo.example"
+      }
+    ]
+  },
+  {
+    "id": "PRO-003",
+    "razon_social": "Electrónica Costa Oeste DEMO",
+    "tipo": "PROSPECTO",
+    "credito": {
+      "aprobado": false,
+      "dias": 0,
+      "limite_usd": 0
+    },
+    "ejecutivo_ventas": "U-VEN-02",
+    "idioma": "es",
+    "contactos_registrados": [
+      {
+        "nombre": "Contacto Comercio Exterior DEMO",
+        "correo": "comex@costaoeste-demo.example"
+      }
+    ]
+  }
+]

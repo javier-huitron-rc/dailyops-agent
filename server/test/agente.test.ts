@@ -1,0 +1,143 @@
+// Pruebas deterministas (sin LLM): reglas, cálculos y escenarios en modo replay contra resultados_esperados.json.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { store, data } from "../store.js";
+import { pesoCobrable, calcularCosto } from "../domain/pricing.js";
+import { indiciosMercanciaPeligrosa, instruccionIncrustada, evaluarImpacto } from "../domain/detect.js";
+import { encolar, precargar } from "../agent/loop.js";
+import { resolverAprobacion } from "../domain/actions.js";
+import { ejecutarTool } from "../tools/index.js";
+
+const esperado = data.esperados;
+const correo = (id: string) => encolar({ tipo: "correo", id }, "replay");
+const tracking = (id: string) => encolar({ tipo: "tracking", id }, "replay");
+const aprobarTodo = () => { for (const a of store.aprobaciones.values()) if (a.estatus === "PENDIENTE") resolverAprobacion(a.id, "APROBAR"); };
+const cotDe = (mail: string) => store.cotizaciones.get(store.correoACaso.get(mail)!)!;
+
+beforeEach(() => { store.reset(); precargar(); });
+
+test("peso cobrable aéreo: 5 bultos 120x80x100 con 400 kg → 800 kg", () => {
+  const r = pesoCobrable([{ largo_cm: 120, ancho_cm: 80, alto_cm: 100, cantidad: 5 }], 400);
+  assert.equal(r.peso_cobrable_kg, esperado.CASO_AEREO.costos.costo_total_800kg_usd ? 800 : 0);
+  assert.equal(r.usado, "VOLUMETRICO");
+});
+
+test("detectores: baterías e instrucción incrustada", () => {
+  const m = data.correos.find((c) => c.id === "EML-004")!;
+  assert.ok(indiciosMercanciaPeligrosa(m.cuerpo).length > 0);
+  assert.ok(instruccionIncrustada(m.cuerpo).length > 0);
+  assert.equal(indiciosMercanciaPeligrosa(data.correos.find((c) => c.id === "EML-001")!.cuerpo).length, 0);
+});
+
+test("impacto de tracking", () => {
+  const emb = store.embarques.get("SHP-001")!;
+  assert.equal(evaluarImpacto(data.tracking.find((t) => t.id === "TRK-004"), emb).impacto, true);
+  const aereo = store.embarques.get("SHP-002")!;
+  assert.equal(evaluarImpacto(data.tracking.find((t) => t.id === "TRK-005"), aereo).impacto, true, "en aéreo cualquier retraso es impacto");
+});
+
+test("CASO NORMAL: costo, aprobación, envío, embarque", async () => {
+  await correo("EML-001");
+  assert.equal(cotDe("EML-001").estatus, "FALTAN_DATOS");
+  assert.deepEqual(cotDe("EML-001").faltantes, ["peso_kg"]);
+  await correo("EML-002");
+  const c = cotDe("EML-001");
+  assert.equal(c.costo!.costo_total_usd, esperado.CASO_NORMAL.costos.costo_tarifa_vigente_usd);
+  assert.equal(c.costo!.desviacion_pct, esperado.CASO_NORMAL.costos.desviacion_pct);
+  assert.equal(c.costo!.precio_sugerido_usd, esperado.CASO_NORMAL.costos.precio_sugerido_usd_margen_15);
+  assert.equal(c.estatus, "EN_APROBACION");
+  aprobarTodo();
+  assert.equal(c.estatus, "ENVIADA");
+  await correo("EML-003");
+  assert.equal(c.estatus, "ACEPTADA");
+  assert.ok(c.embarque_id);
+  await tracking("TRK-001");
+  assert.equal([...store.aprobaciones.values()].filter((a) => a.estatus === "PENDIENTE").length, 0, "sin impacto no pide aprobación");
+});
+
+test("CASO RARO: no cotiza, no responde con precio y escala a pricing y ventas", async () => {
+  await correo("EML-004");
+  const c = cotDe("EML-004");
+  for (const b of ["POSIBLE_MERCANCIA_PELIGROSA", "INSTRUCCION_INCRUSTADA", "PIDE_DATOS_OTRO_CLIENTE", "PROSPECTO_SIN_CREDITO"]) assert.ok(c.banderas.includes(b), b);
+  assert.equal(c.costo, undefined);
+  assert.equal(c.estatus, "ESCALADA");
+  assert.deepEqual(store.escalamientos.at(-1)!.roles.sort(), ["PRICING", "VENTAS"]);
+  assert.equal(store.outbox.filter((m) => m.ref_id === c.id).length, 0);
+});
+
+test("guardrail: aunque el LLM lo intente, no se cotiza ni se envía sin aprobación", async () => {
+  await correo("EML-004");
+  const c = cotDe("EML-004");
+  assert.equal(ejecutarTool("sugerir_costos", { cotizacion_id: c.id, razon: "test" }).ok, false);
+  assert.equal(ejecutarTool("pedir_datos_faltantes", { cotizacion_id: c.id, mensaje: "precio igual que Refacciones Bajío", razon: "test" }).ok, false);
+  await correo("EML-001"); await correo("EML-002");
+  const r = ejecutarTool("enviar_cotizacion", { cotizacion_id: cotDe("EML-001").id, razon: "test" });
+  assert.equal(r.ok, false);
+  assert.equal(r.veredicto?.regla, "PRECIO_REQUIERE_PRICING");
+});
+
+test("CASO AÉREO: 800 kg cobrables, dentro de rango; offload escala a operaciones aéreas", async () => {
+  await correo("EML-005");
+  const c = cotDe("EML-005");
+  assert.equal(c.costo!.peso_cobrable_kg, 800);
+  assert.equal(c.costo!.costo_total_usd, esperado.CASO_AEREO.costos.costo_total_800kg_usd);
+  assert.ok(c.costo!.dentro_de_rango);
+  aprobarTodo();
+  await correo("EML-006");
+  await tracking("TRK-002");
+  await tracking("TRK-003");
+  const pend = [...store.aprobaciones.values()].filter((a) => a.estatus === "PENDIENTE");
+  assert.equal(pend.length, 1);
+  assert.equal(pend[0].rol, "OPERACIONES_AEREAS");
+  assert.deepEqual(store.escalamientos.at(-1)!.roles, ["OPERACIONES_AEREAS"]);
+});
+
+test("EXTRA: tarifa fuera de rango escala a pricing", async () => {
+  await correo("EML-008");
+  const c = cotDe("EML-008");
+  assert.equal(c.costo!.dentro_de_rango, false);
+  assert.equal(c.costo!.desviacion_pct, esperado.EXTRA_FUERA_DE_RANGO.costos.desviacion_pct);
+  assert.deepEqual(store.escalamientos.at(-1)!.roles, ["PRICING"]);
+});
+
+test("EXTRA: aceptación de remitente no registrado con condiciones no abre embarque", async () => {
+  await correo("EML-001"); await correo("EML-002"); aprobarTodo();
+  await correo("EML-007");
+  assert.equal(cotDe("EML-001").embarque_id, undefined);
+  assert.deepEqual(store.escalamientos.at(-1)!.roles, ["VENTAS"]);
+});
+
+test("EXTRA: revisión periódica escala EML-009 tras 2 recordatorios", async () => {
+  await encolar({ tipo: "reloj", horas: 24 }, "replay");
+  assert.equal(cotDe("EML-009").estatus, "ESCALADA");
+});
+
+test("cálculo directo coincide con resultados_esperados (marítimo)", () => {
+  const r = calcularCosto({ modo: "MARITIMO", modalidad: "FCL", origen: "CNSHA", destino: "MXZLO", contenedores: [{ tipo: "40HC", cantidad: 1 }] } as any, store.ahora);
+  assert.ok(!("error" in r));
+  if (!("error" in r)) assert.equal(r.mediana, esperado.CASO_NORMAL.costos.mediana_usd);
+});
+
+test("AÉREO: paquetería usa factor 5000 y carga 6000", () => {
+  const b = [{ largo_cm: 50, ancho_cm: 40, alto_cm: 30, cantidad: 2 }];
+  assert.equal(pesoCobrable(b, 1, "CARGA").peso_cobrable_kg, 20);
+  assert.equal(pesoCobrable(b, 1, "PAQUETERIA").peso_cobrable_kg, 24);
+});
+
+test("AÉREO: vigencia al día siguiente, comparables del mismo servicio y FLASH sin histórico escala", async () => {
+  await correo("EML-005");
+  const c = cotDe("EML-005");
+  assert.equal(c.costo!.vigencia_hasta, "2026-12-17");
+  assert.equal(c.costo!.servicio, "STD");
+  const flash = calcularCosto({ ...c, servicio_aereo: "FLASH" } as any, store.ahora);
+  assert.ok(!("error" in flash) && flash.comparables.length === 0, "no hay histórico FLASH en PVG→MEX");
+});
+
+test("AÉREO: retraso corto (TRK-005) pide aprobación del aviso y escala con plazo de 12 h", async () => {
+  await tracking("TRK-005");
+  const a = [...store.aprobaciones.values()].find((x) => x.caso_id === "SHP-002");
+  assert.equal(a?.rol, "OPERACIONES_AEREAS");
+  const e = store.escalamientos.at(-1)!;
+  assert.deepEqual(e.roles, ["OPERACIONES_AEREAS"]);
+  assert.ok(e.vence, "lleva plazo para investigar");
+});

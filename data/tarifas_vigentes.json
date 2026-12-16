@@ -1,0 +1,363 @@
+[
+  {
+    "ruta_id": "R01",
+    "modo": "MARITIMO",
+    "direccion": "IMPORTACION",
+    "origen": "CNSHA",
+    "destino": "MXZLO",
+    "transportista": "NAV-01",
+    "transito_dias": 24,
+    "vigencia": {
+      "desde": "2026-12-01",
+      "hasta": "2026-12-31"
+    },
+    "fcl_flete_por_contenedor": {
+      "20": 1650,
+      "40": 2300,
+      "40HC": 2400
+    },
+    "lcl_flete_por_wm": 62.0,
+    "lcl_minimo_wm": 1,
+    "lcl_cargo_minimo": 95,
+    "cargos_origen_por_embarque": 180,
+    "cargos_destino_por_embarque": 350
+  },
+  {
+    "ruta_id": "R02",
+    "modo": "MARITIMO",
+    "direccion": "IMPORTACION",
+    "origen": "CNNGB",
+    "destino": "MXLZC",
+    "transportista": "NAV-02",
+    "transito_dias": 26,
+    "vigencia": {
+      "desde": "2026-12-01",
+      "hasta": "2026-12-31"
+    },
+    "fcl_flete_por_contenedor": {
+      "20": 1600,
+      "40": 2250,
+      "40HC": 2350
+    },
+    "lcl_flete_por_wm": 60.0,
+    "lcl_minimo_wm": 1,
+    "lcl_cargo_minimo": 95,
+    "cargos_origen_por_embarque": 175,
+    "cargos_destino_por_embarque": 340
+  },
+  {
+    "ruta_id": "R03",
+    "modo": "MARITIMO",
+    "direccion": "IMPORTACION",
+    "origen": "KRPUS",
+    "destino": "MXZLO",
+    "transportista": "NAV-03",
+    "transito_dias": 21,
+    "vigencia": {
+      "desde": "2026-12-01",
+      "hasta": "2026-12-31"
+    },
+    "fcl_flete_por_contenedor": {
+      "20": 1875,
+      "40": 2625,
+      "40HC": 2750
+    },
+    "lcl_flete_por_wm": 72.5,
+    "lcl_minimo_wm": 1,
+    "lcl_cargo_minimo": 90,
+    "cargos_origen_por_embarque": 170,
+    "cargos_destino_por_embarque": 350,
+    "_nota": "Tarifa subió 25% vs. histórico (aumento general de la naviera)"
+  },
+  {
+    "ruta_id": "R04",
+    "modo": "MARITIMO",
+    "direccion": "IMPORTACION",
+    "origen": "NLRTM",
+    "destino": "MXVER",
+    "transportista": "NAV-04",
+    "transito_dias": 19,
+    "vigencia": {
+      "desde": "2026-12-01",
+      "hasta": "2026-12-31"
+    },
+    "fcl_flete_por_contenedor": {
+      "20": 1350,
+      "40": 2050,
+      "40HC": 2150
+    },
+    "lcl_flete_por_wm": 55.0,
+    "lcl_minimo_wm": 1,
+    "lcl_cargo_minimo": 90,
+    "cargos_origen_por_embarque": 210,
+    "cargos_destino_por_embarque": 330
+  },
+  {
+    "ruta_id": "R05",
+    "modo": "MARITIMO",
+    "direccion": "EXPORTACION",
+    "origen": "MXZLO",
+    "destino": "KRPUS",
+    "transportista": "NAV-03",
+    "transito_dias": 22,
+    "vigencia": {
+      "desde": "2026-12-01",
+      "hasta": "2026-12-31"
+    },
+    "fcl_flete_por_contenedor": {
+      "20": 900,
+      "40": 1300,
+      "40HC": 1350
+    },
+    "lcl_flete_por_wm": 48.0,
+    "lcl_minimo_wm": 1,
+    "lcl_cargo_minimo": 85,
+    "cargos_origen_por_embarque": 260,
+    "cargos_destino_por_embarque": 220
+  },
+  {
+    "ruta_id": "R06",
+    "modo": "MARITIMO",
+    "direccion": "EXPORTACION",
+    "origen": "MXVER",
+    "destino": "NLRTM",
+    "transportista": "NAV-04",
+    "transito_dias": 20,
+    "vigencia": {
+      "desde": "2026-12-01",
+      "hasta": "2026-12-31"
+    },
+    "fcl_flete_por_contenedor": {
+      "20": 1100,
+      "40": 1600,
+      "40HC": 1650
+    },
+    "lcl_flete_por_wm": 52.0,
+    "lcl_minimo_wm": 1,
+    "lcl_cargo_minimo": 90,
+    "cargos_origen_por_embarque": 250,
+    "cargos_destino_por_embarque": 260
+  },
+  {
+    "ruta_id": "R07",
+    "modo": "MARITIMO",
+    "direccion": "EXPORTACION",
+    "origen": "MXATM",
+    "destino": "USHOU",
+    "transportista": "NAV-02",
+    "transito_dias": 4,
+    "vigencia": {
+      "desde": "2026-12-01",
+      "hasta": "2026-12-31"
+    },
+    "fcl_flete_por_contenedor": {
+      "20": 750,
+      "40": 1050,
+      "40HC": 1100
+    },
+    "lcl_flete_por_wm": 40.0,
+    "lcl_minimo_wm": 1,
+    "lcl_cargo_minimo": 75,
+    "cargos_origen_por_embarque": 240,
+    "cargos_destino_por_embarque": 210
+  },
+  {
+    "ruta_id": "R08",
+    "modo": "MARITIMO",
+    "direccion": "EXPORTACION",
+    "origen": "MXLZC",
+    "destino": "CNSHA",
+    "transportista": "NAV-01",
+    "transito_dias": 25,
+    "vigencia": {
+      "desde": "2026-12-01",
+      "hasta": "2026-12-31"
+    },
+    "fcl_flete_por_contenedor": {
+      "20": 850,
+      "40": 1200,
+      "40HC": 1250
+    },
+    "lcl_flete_por_wm": 46.0,
+    "lcl_minimo_wm": 1,
+    "lcl_cargo_minimo": 85,
+    "cargos_origen_por_embarque": 255,
+    "cargos_destino_por_embarque": 190
+  },
+  {
+    "ruta_id": "R09",
+    "modo": "AEREO",
+    "direccion": "IMPORTACION",
+    "origen": "PVG",
+    "destino": "MEX",
+    "transportista": "AER-02",
+    "transito_dias": 3,
+    "vigencia": {
+      "desde": "2026-12-16",
+      "hasta": "2026-12-17"
+    },
+    "minimo": 120,
+    "recargo_combustible_por_kg": 0.85,
+    "recargo_seguridad_por_kg": 0.15,
+    "cargos_origen_por_embarque": 95,
+    "cargos_destino_por_embarque": 140,
+    "flete_por_kg_cobrable": {
+      "STD": {
+        "-45": 6.1,
+        "+45": 5.4,
+        "+100": 4.9,
+        "+300": 4.45,
+        "+500": 4.1,
+        "+1000": 3.85
+      },
+      "FLASH": {
+        "-45": 7.93,
+        "+45": 7.02,
+        "+100": 6.37,
+        "+300": 5.79,
+        "+500": 5.33,
+        "+1000": 5.0
+      },
+      "NFO": {
+        "-45": 9.76,
+        "+45": 8.64,
+        "+100": 7.84,
+        "+300": 7.12,
+        "+500": 6.56,
+        "+1000": 6.16
+      }
+    }
+  },
+  {
+    "ruta_id": "R10",
+    "modo": "AEREO",
+    "direccion": "IMPORTACION",
+    "origen": "FRA",
+    "destino": "MTY",
+    "transportista": "AER-01",
+    "transito_dias": 2,
+    "vigencia": {
+      "desde": "2026-12-16",
+      "hasta": "2026-12-17"
+    },
+    "minimo": 110,
+    "recargo_combustible_por_kg": 0.8,
+    "recargo_seguridad_por_kg": 0.15,
+    "cargos_origen_por_embarque": 110,
+    "cargos_destino_por_embarque": 130,
+    "flete_por_kg_cobrable": {
+      "STD": {
+        "-45": 5.2,
+        "+45": 4.7,
+        "+100": 4.2,
+        "+300": 3.9,
+        "+500": 3.6,
+        "+1000": 3.4
+      },
+      "FLASH": {
+        "-45": 6.76,
+        "+45": 6.11,
+        "+100": 5.46,
+        "+300": 5.07,
+        "+500": 4.68,
+        "+1000": 4.42
+      },
+      "NFO": {
+        "-45": 8.32,
+        "+45": 7.52,
+        "+100": 6.72,
+        "+300": 6.24,
+        "+500": 5.76,
+        "+1000": 5.44
+      }
+    }
+  },
+  {
+    "ruta_id": "R11",
+    "modo": "AEREO",
+    "direccion": "EXPORTACION",
+    "origen": "MTY",
+    "destino": "IAH",
+    "transportista": "AER-01",
+    "transito_dias": 1,
+    "vigencia": {
+      "desde": "2026-12-16",
+      "hasta": "2026-12-17"
+    },
+    "minimo": 75,
+    "recargo_combustible_por_kg": 0.55,
+    "recargo_seguridad_por_kg": 0.12,
+    "cargos_origen_por_embarque": 85,
+    "cargos_destino_por_embarque": 90,
+    "flete_por_kg_cobrable": {
+      "STD": {
+        "-45": 2.9,
+        "+45": 2.4,
+        "+100": 2.1,
+        "+300": 1.9,
+        "+500": 1.75,
+        "+1000": 1.6
+      },
+      "FLASH": {
+        "-45": 3.77,
+        "+45": 3.12,
+        "+100": 2.73,
+        "+300": 2.47,
+        "+500": 2.27,
+        "+1000": 2.08
+      },
+      "NFO": {
+        "-45": 4.64,
+        "+45": 3.84,
+        "+100": 3.36,
+        "+300": 3.04,
+        "+500": 2.8,
+        "+1000": 2.56
+      }
+    }
+  },
+  {
+    "ruta_id": "R12",
+    "modo": "AEREO",
+    "direccion": "EXPORTACION",
+    "origen": "MEX",
+    "destino": "LAX",
+    "transportista": "AER-02",
+    "transito_dias": 1,
+    "vigencia": {
+      "desde": "2026-12-16",
+      "hasta": "2026-12-17"
+    },
+    "minimo": 80,
+    "recargo_combustible_por_kg": 0.6,
+    "recargo_seguridad_por_kg": 0.12,
+    "cargos_origen_por_embarque": 90,
+    "cargos_destino_por_embarque": 95,
+    "flete_por_kg_cobrable": {
+      "STD": {
+        "-45": 3.4,
+        "+45": 2.9,
+        "+100": 2.55,
+        "+300": 2.3,
+        "+500": 2.1,
+        "+1000": 1.95
+      },
+      "FLASH": {
+        "-45": 4.42,
+        "+45": 3.77,
+        "+100": 3.31,
+        "+300": 2.99,
+        "+500": 2.73,
+        "+1000": 2.54
+      },
+      "NFO": {
+        "-45": 5.44,
+        "+45": 4.64,
+        "+100": 4.08,
+        "+300": 3.68,
+        "+500": 3.36,
+        "+1000": 3.12
+      }
+    }
+  }
+]

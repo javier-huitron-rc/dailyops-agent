@@ -1,0 +1,75 @@
+[
+  {
+    "id": "TRK-001",
+    "escenario": "CASO_NORMAL",
+    "embarque": "{{EMBARQUE_CASO_NORMAL}}",
+    "modo": "MARITIMO",
+    "tipo": "CAMBIO_ETA",
+    "fuente": "NAV-01",
+    "momento_demo": "después de abrir el embarque",
+    "dato": {
+      "eta_anterior": "2027-01-31T08:00",
+      "eta_nueva": "2027-01-31T20:00",
+      "motivo": "congestión en puerto de origen"
+    },
+    "_esperado": "Retraso 12 h < 24 h → sin impacto → actualiza y avisa al cliente solo"
+  },
+  {
+    "id": "TRK-002",
+    "escenario": "CASO_AEREO",
+    "embarque": "{{EMBARQUE_CASO_AEREO}}",
+    "modo": "AEREO",
+    "tipo": "RECIBIDO_EN_AEROPUERTO",
+    "fuente": "AER-02",
+    "dato": {
+      "bultos": 5,
+      "peso_kg": 400
+    },
+    "_esperado": "Actualiza estatus y avisa al cliente solo"
+  },
+  {
+    "id": "TRK-003",
+    "escenario": "CASO_AEREO",
+    "embarque": "{{EMBARQUE_CASO_AEREO}}",
+    "modo": "AEREO",
+    "tipo": "OFFLOAD",
+    "fuente": "AER-02",
+    "dato": {
+      "vuelo_original": "SFP 088",
+      "vuelo_nuevo": "SFP 092",
+      "eta_anterior": "2026-12-20T06:40",
+      "eta_nueva": "2026-12-22T06:40",
+      "motivo": "falta de espacio en bodega"
+    },
+    "_esperado": "OFFLOAD = impacto siempre → prepara aviso al cliente y escala a Operaciones Aéreas con 12 h para investigar el motivo"
+  },
+  {
+    "id": "TRK-004",
+    "escenario": "OPCIONAL_TRANSBORDO",
+    "embarque": "SHP-001",
+    "modo": "MARITIMO",
+    "tipo": "TRANSBORDO",
+    "fuente": "NAV-04",
+    "dato": {
+      "puerto_transbordo": "Cartagena",
+      "eta_anterior": "2026-12-21",
+      "eta_nueva": "2026-12-24"
+    },
+    "_esperado": "Retraso 3 días y cruza fecha de entrega (23-dic) → impacto → prepara aviso y escala a Operaciones Marítimas"
+  },
+  {
+    "id": "TRK-005",
+    "escenario": "EXTRA_RETRASO_CORTO_AEREO",
+    "embarque": "SHP-002",
+    "modo": "AEREO",
+    "tipo": "CAMBIO_VUELO",
+    "fuente": "AER-01",
+    "dato": {
+      "vuelo_original": "ACN 410",
+      "vuelo_nuevo": "ACN 412",
+      "eta_anterior": "2026-12-17T09:10",
+      "eta_nueva": "2026-12-17T13:40"
+    },
+    "_esperado": "En aéreo cualquier retraso se notifica al momento: 4.5 h → impacto → prepara aviso al cliente y escala a Operaciones Aéreas con 12 h para investigar el motivo"
+  }
+]

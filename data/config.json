@@ -1,0 +1,63 @@
+{
+  "_nota": "Datos 100% ficticios para el Hackathon de Agentes de IA de Racing Cargo. Moneda: USD.",
+  "fecha_demo": "2026-12-16",
+  "margen_minimo": 0.1,
+  "margen_objetivo": 0.15,
+  "rango_normal_pct": 0.15,
+  "comparables_n": 5,
+  "impacto_retraso_horas": 24,
+  "impacto_aereo_siempre": [
+    "OFFLOAD",
+    "SPLIT",
+    "CAMBIO_AEROPUERTO_DESTINO"
+  ],
+  "recordatorios_horas": [
+    24,
+    48
+  ],
+  "vigencia_dias": {
+    "MARITIMO": 15,
+    "AEREO": 1
+  },
+  "rangos_peso_aereo_kg": [
+    "MIN",
+    "-45",
+    "+45",
+    "+100",
+    "+300",
+    "+500",
+    "+1000"
+  ],
+  "indicios_mercancia_peligrosa": [
+    "bateria",
+    "baterías",
+    "litio",
+    "lithium",
+    "UN3480",
+    "UN3481",
+    "UN",
+    "DG",
+    "quimico",
+    "químico",
+    "aerosol",
+    "iman",
+    "imán",
+    "inflamable"
+  ],
+  "dominios_internos": [
+    "racingcargo-demo.example"
+  ],
+  "_nota_vigencia_aerea": "Las tarifas aéreas pueden cambiar al día siguiente según espacio y tipo de servicio: la cotización aérea vale hasta el día siguiente.",
+  "factor_volumetrico_aereo_cm3_por_kg": {
+    "CARGA": 6000,
+    "PAQUETERIA": 5000
+  },
+  "servicios_aereos": {
+    "STD": "Estándar",
+    "FLASH": "Prioritario",
+    "NFO": "Next flight out"
+  },
+  "impacto_aereo_retraso_horas": 0,
+  "plazo_investigacion_aereo_horas": 12,
+  "_nota_impacto_aereo": "En aéreo cualquier retraso se notifica al momento; operaciones tiene hasta 12 h para investigar el motivo."
+}
