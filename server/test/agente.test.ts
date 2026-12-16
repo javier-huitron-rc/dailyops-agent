@@ -166,3 +166,43 @@ test("resumen del modelo: una frase limpia; si le escribe al cliente se descarta
   assert.equal(limpiarResumen("Registré la solicitud y pedí el peso. **Acción realizada:** - algo"), "Registré la solicitud y pedí el peso.");
   assert.equal(limpiarResumen("Equipo Racing Cargo\nPor favor, comparta el peso"), "");
 });
+
+test("escalar a PRICING una cotización sana se bloquea: el precio va a la aprobación normal", async () => {
+  await correo("EML-001");
+  const cot = cotDe("EML-001");
+  ejecutarTool("registrar_solicitud", { correo_id: "EML-002", peso_kg: 24500, razon: "test" }, "AGT-COT");
+  ejecutarTool("sugerir_costos", { cotizacion_id: cot.id, razon: "test" }, "AGT-COT");
+  const r = ejecutarTool("escalar", { caso_id: cot.id, roles: ["PRICING"], que_paso: "x", que_reviso: "x", por_que_no_actuo: "x", opciones: [], que_necesita: "x", razon: "test" }, "AGT-COT");
+  assert.equal(r.ok, false);
+  assert.equal(r.veredicto?.regla, "USAR_APROBACION_DE_PRECIO");
+  assert.notEqual(cot.estatus, "ESCALADA");
+  assert.equal(ejecutarTool("solicitar_aprobacion_cotizacion", { cotizacion_id: cot.id, resumen: "x", razon: "test" }, "AGT-COT").ok, true);
+});
+
+test("reiniciar descarta lo que estaba en cola o en curso de la sesión anterior", async () => {
+  const { Cancelado } = await import("../agent/loop.js");
+  const p = correo("EML-001");          // queda encolado
+  store.reset(); precargar();           // reinicio antes de que corra
+  await assert.rejects(p, (e) => e instanceof Cancelado);
+  assert.equal(store.timeline.filter((e) => e.case_id === "CASE-EML-001").length, 0, "no escribió en la sesión nueva");
+  assert.equal(store.timeline.some((e) => e.case_id === "CASE-SISTEMA"), false);
+});
+
+test("red de seguridad: si el modelo escala a pricing en vez de pedir aprobación, el código pide la aprobación", async () => {
+  const { GUION } = await import("../agent/guion.js");
+  const original = GUION["EML-002"];
+  GUION["EML-002"] = [   // simula lo que hizo qwen3: sugerir costos y luego escalar a PRICING
+    { tool: "registrar_solicitud", input: () => ({ correo_id: "EML-002", peso_kg: 24500, razon: "x" }) },
+    { tool: "sugerir_costos", input: (c) => ({ cotizacion_id: c.caso, razon: "x" }) },
+    { tool: "escalar", input: (c) => ({ caso_id: c.caso, roles: ["PRICING"], que_paso: "x", que_reviso: "x", por_que_no_actuo: "x", opciones: [], que_necesita: "x", razon: "x" }) },
+  ];
+  try {
+    await correo("EML-001"); await correo("EML-002");
+    const cot = cotDe("EML-001");
+    assert.equal(cot.estatus, "EN_APROBACION");
+    assert.ok([...store.aprobaciones.values()].some((a) => a.caso_id === cot.id && a.tipo === "ENVIAR_COTIZACION"));
+    assert.equal(store.escalamientos.filter((e) => e.caso_id === cot.id).length, 0);
+    aprobarTodo(); await correo("EML-003");
+    assert.ok(cot.embarque_id, "el caso sí llega al embarque");
+  } finally { GUION["EML-002"] = original; }
+});

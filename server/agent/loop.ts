@@ -1,7 +1,7 @@
 // Ciclo del agente: evento → (Claude o guion) propone tools → motor de reglas decide → herramientas actúan → timeline.
 import Anthropic from "@anthropic-ai/sdk";
 import { data, store, clientePorCorreo } from "../store.js";
-import { TOOL_DEFS, ejecutarTool, resolverCasoDeCorreo, resolverEmbarque, plazoAereo, type ToolResult } from "../tools/index.js";
+import { TOOL_DEFS, ejecutarTool, resolverCasoDeCorreo, resolverEmbarque, plazoAereo, cotizacionSana, type ToolResult } from "../tools/index.js";
 import { banderasCriticas, rolesPorBanderas, rolOps } from "../rules/engine.js";
 import { evaluarImpacto } from "../domain/detect.js";
 import { escalar, revisionPeriodica } from "../domain/actions.js";
@@ -34,10 +34,15 @@ export function modoAgente(): Modo {
 
 // Cola: un evento a la vez, para que la línea de tiempo sea legible y el estado consistente.
 let cola: Promise<unknown> = Promise.resolve();
+/** Se lanza cuando el evento pertenece a una sesión que ya se reinició. No es un error del agente. */
+export class Cancelado extends Error { constructor() { super("Cancelado por reinicio"); } }
+const vigente = (sesion: number) => { if (sesion !== store.sesion) throw new Cancelado(); };
+
 export function encolar(ev: EventoEntrada, modo: Modo = modoAgente()) {
+  const sesion = store.sesion;
   store.enCola++;
   store.emitirEstado();
-  const p = cola.then(() => procesarEvento(ev, modo)).finally(() => { store.enCola--; store.emitirEstado(); });
+  const p = cola.then(() => procesarEvento(ev, modo, sesion)).finally(() => { store.enCola = Math.max(0, store.enCola - 1); store.emitirEstado(); });
   cola = p.catch(() => undefined);
   return p;
 }
@@ -63,20 +68,21 @@ let relojN = 0;
 export const casoDe = (ev: EventoEntrada) => (ev.tipo === "reloj" ? `CASE-RELOJ-${relojN + 1}` : `CASE-${ev.id}`);
 const sinPistas = (o: any) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith("_") && k !== "escenario"));
 
-async function procesarEvento(ev: EventoEntrada, modo: Modo) {
+async function procesarEvento(ev: EventoEntrada, modo: Modo, sesion = store.sesion) {
+  vigente(sesion);   // encolado antes de un reinicio: se descarta sin tocar nada
   store.casoActual = casoDe(ev);
   const agente = subagenteParaEvento(ev);
   store.agenteActual = agente.id;
   store.enCurso = { case_id: store.casoActual, since: new Date().toISOString(), agent: agente.id };
   store.emitirEstado();
   try {
-    return await procesarEventoInterno(ev, modo, agente);
+    return await procesarEventoInterno(ev, modo, agente, sesion);
   } catch (e: any) {
+    if (e instanceof Cancelado || sesion !== store.sesion) throw new Cancelado();
     store.paso({ caso_id: "id" in ev ? ev.id : "RELOJ", tipo: "error", titulo: "Error al procesar", detalle: mensajeError(e) });
     throw e;
   } finally {
-    store.enCurso = null;
-    store.emitirEstado();
+    if (sesion === store.sesion) { store.enCurso = null; store.emitirEstado(); }
   }
 }
 
@@ -91,7 +97,7 @@ export function mensajeError(e: any): string {
   return msg;
 }
 
-async function procesarEventoInterno(ev: EventoEntrada, modo: Modo, agente: Subagente = COTIZADOR) {
+async function procesarEventoInterno(ev: EventoEntrada, modo: Modo, agente: Subagente = COTIZADOR, sesion = store.sesion) {
   if (ev.tipo === "reloj") { relojN++; /* revisión periódica: código del Cotizador, sin modelo */ revisionPeriodica(ev.horas ?? 24); return { ok: true, case_id: store.casoActual }; }
   store.procesados.add(ev.id);
 
@@ -127,7 +133,7 @@ async function procesarEventoInterno(ev: EventoEntrada, modo: Modo, agente: Suba
     if (!pasos) throw new Error(`No hay guion para ${clave}`);
     for (const p of pasos) llamadas.push({ tool: p.tool, r: ejecutarTool(p.tool, p.input(ctx), agente.id) });
   } else {
-    resumen = await correrClaude(prompt, ctx, llamadas, agente);
+    resumen = await correrClaude(prompt, ctx, llamadas, agente, sesion);
   }
   redDeSeguridad(ev, ctx, llamadas);
   // Señal de cierre: el front sabe que el agente terminó este caso (isClosing busca "Resumen del agente").
@@ -161,7 +167,7 @@ function resumenAutomatico(ctx: Ctx): string {
   return "Terminé.";
 }
 
-async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; r: ToolResult }[], agente: Subagente): Promise<string> {
+async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; r: ToolResult }[], agente: Subagente, sesion = store.sesion): Promise<string> {
   client ??= crearCliente();
   // Cada subagente solo ve sus herramientas y su propio prompt.
   const tools = TOOL_DEFS.filter((t) => agente.herramientas.includes(t.name));
@@ -170,7 +176,8 @@ async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; 
   for (let turno = 0; turno < MAX_TURNOS; turno++) {
     const resp = await client.messages.create({
       model: MODEL, max_tokens: 2048, system: agente.prompt, tools, messages,
-    });
+    }, { signal: store.abort.signal });
+    vigente(sesion);   // si reiniciaron mientras el modelo pensaba, no escribimos nada
     // Algunos servidores compatibles devuelven content null en respuestas vacías.
     resp.content ??= [];
     messages.push({ role: "assistant", content: resp.content });
@@ -193,6 +200,16 @@ async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; 
 
 /** Si el LLM no escaló algo que debía escalarse, el código lo hace. Los límites no dependen del prompt. */
 function redDeSeguridad(ev: EventoEntrada, ctx: Ctx, llamadas: { tool: string; r: ToolResult }[]) {
+  // Costo sano calculado pero sin pedir aprobación (por ejemplo, el modelo intentó escalar a pricing): la pide el código.
+  const sana = ctx.caso ? store.cotizaciones.get(ctx.caso) : undefined;
+  if (sana && cotizacionSana(sana)) {
+    const k = sana.costo!;
+    ejecutarTool("solicitar_aprobacion_cotizacion", {
+      cotizacion_id: sana.id, razon: "Red de seguridad: el costo está listo y en rango, falta la aprobación de pricing",
+      resumen: `${k.ruta_id}: costo USD ${k.costo_total_usd}${k.peso_cobrable_kg ? ` (${k.peso_cobrable_kg} kg cobrables)` : ""}, ${k.costo_comparable} vs. mediana ${k.mediana} (${k.desviacion_pct}%). Precio sugerido USD ${k.precio_sugerido_usd}.`,
+    });
+    return;
+  }
   const escalo = llamadas.some((l) => l.tool === "escalar" && l.r.ok);
   if (escalo) return;
   const auto = (caso: string, roles: Rol[], que_paso: string, por_que: string) =>
@@ -228,7 +245,9 @@ export const GUION_DEMO: (EventoEntrada | { tipo: "aprobar" })[] = [
 ];
 
 export async function correrDemo(modo: Modo, pausaMs = Number(process.env.DEMO_STEP_MS ?? 1500), aprobar: (id: string) => void) {
+  const sesion = store.sesion;
   for (const paso of GUION_DEMO) {
+    if (sesion !== store.sesion) return;   // reiniciaron: la demo se detiene
     if (paso.tipo === "aprobar") {
       await new Promise((r) => setTimeout(r, pausaMs));
       for (const a of [...store.aprobaciones.values()]) if (a.estatus === "PENDIENTE" && a.tipo === "ENVIAR_COTIZACION") aprobar(a.id);

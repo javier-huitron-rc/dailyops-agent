@@ -301,6 +301,15 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
 
   escalar(input) {
     const caso = input.caso_id;
+    // Escalar a pricing una cotización sana es saltarse la aprobación: el precio debe ir a la bandeja de pricing.
+    const cot = store.cotizaciones.get(caso);
+    const soloPricing = Array.isArray(input.roles) && input.roles.length > 0 && input.roles.every((r: string) => r === "PRICING");
+    if (cot && soloPricing && cotizacionSana(cot)) {
+      const v: Veredicto = { decision: "BLOQUEAR", nivel: "PREPARAR", regla: "USAR_APROBACION_DE_PRECIO", motivo: "El costo está dentro de rango y sin banderas: el precio va a la bandeja de pricing, no a un escalamiento" };
+      decidio(caso, "escalar", v, input.razon);
+      store.registrar({ caso_id: caso, etapa: "COTIZACION", modo: cot.modo, leyo: caso, decidio: "Escalamiento innecesario", nivel: v.nivel, regla: v.regla, hizo: "escalar", resultado: "No ejecutado" });
+      return { ok: false, veredicto: v, error: `BLOQUEADO por regla ${v.regla}: ${v.motivo}`, siguiente: "Llama a solicitar_aprobacion_cotizacion con un resumen para pricing." };
+    }
     const v = evaluar("ESCALAR");
     decidio(caso, "escalar", v, input.razon);
     const e: Escalamiento = { caso_id: caso, roles: input.roles, que_paso: input.que_paso, que_reviso: input.que_reviso, por_que_no_actuo: input.por_que_no_actuo, opciones: input.opciones, que_necesita: input.que_necesita, vence: plazoAereo(caso) };
@@ -314,6 +323,13 @@ export function plazoAereo(caso: string): string | undefined {
   const emb = store.embarques.get(caso);
   if (emb?.modo !== "AEREO") return undefined;
   return ahoraLocal(new Date(Date.now() + data.config.plazo_investigacion_aereo_horas * 3600000));
+}
+
+/** Cotización lista para la aprobación normal de pricing: costo calculado, dentro de rango, con histórico, margen ok y sin banderas. */
+export function cotizacionSana(c: Cotizacion) {
+  const k = c.costo;
+  return !!k && k.dentro_de_rango && k.comparables.length > 0 && k.margen >= data.config.margen_minimo
+    && banderasCriticas(c).length === 0 && !["ESCALADA", "EN_APROBACION", "ENVIADA", "ACEPTADA"].includes(c.estatus);
 }
 
 export function resolverEmbarque(ref: string): string | undefined {

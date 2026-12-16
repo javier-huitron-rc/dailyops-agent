@@ -43,6 +43,10 @@ class Store {
   enCurso: { case_id: string; since: string; agent?: string } | null = null;
   /** Subagente que está actuando (sale como actor en la línea de tiempo y en la bitácora). */
   agenteActual = "AGT-COT";
+  /** Cambia con cada reinicio: todo lo que venga de una sesión anterior se descarta. */
+  sesion = 0;
+  /** Corta las llamadas al modelo que sigan en vuelo cuando se reinicia. */
+  abort = new AbortController();
   enCola = 0;
   correoACaso = new Map<string, string>();         // EML-001 -> COT-2026-2001
   refsEscenario = new Map<string, { cotizacion?: string; embarque?: string }>();
@@ -55,6 +59,9 @@ class Store {
   constructor() { this.reset(); }
 
   reset() {
+    this.sesion = (this.sesion ?? 0) + 1;
+    this.abort?.abort();
+    this.abort = new AbortController();
     this.cotizaciones.clear(); this.embarques.clear(); this.aprobaciones.clear();
     this.escalamientos = []; this.bitacora = []; this.timeline = []; this.outbox = []; this.procesados.clear();
     this.casoActual = "CASE-SISTEMA";

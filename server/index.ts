@@ -1,7 +1,7 @@
 // API de DailyPilot según CONTRATO.md. Base: http://localhost:3001/api
 import express, { type Request, type Response } from "express";
 import { data, store, bus } from "./store.js";
-import { encolar, precargar, modoAgente, correrDemo, casoDe, crearCliente, proveedor, modelo, esLocal, type EventoEntrada } from "./agent/loop.js";
+import { encolar, precargar, modoAgente, correrDemo, casoDe, crearCliente, proveedor, modelo, esLocal, Cancelado, type EventoEntrada } from "./agent/loop.js";
 import { resolverAprobacion } from "./domain/actions.js";
 import { resolverEmbarque } from "./tools/index.js";
 import { approvalDTO, inboxDTO, stateDTO } from "./api/dto.js";
@@ -20,7 +20,7 @@ bus.on("reset", () => precargar());
 // Corre un evento en segundo plano: la API responde al instante y el progreso llega por SSE.
 function lanzar(ev: EventoEntrada) {
   const case_id = casoDe(ev);
-  encolar(ev).catch((e) => console.error(`[${case_id}]`, e.message));
+  encolar(ev).catch((e) => { if (!(e instanceof Cancelado)) console.error(`[${case_id}]`, e.message); });
   return case_id;
 }
 
