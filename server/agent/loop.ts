@@ -13,7 +13,13 @@ import type { Rol } from "../types.js";
 export type Modo = "live" | "replay";
 export type EventoEntrada = { tipo: "correo"; id: string } | { tipo: "tracking"; id: string } | { tipo: "reloj"; horas?: number };
 
-const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-5-5";
+const MODEL = process.env.ANTHROPIC_MODEL || (process.env.ANTHROPIC_BASE_URL ? "qwen3:8b" : "claude-sonnet-5-5");
+/** Cliente compatible con la API de Mensajes de Anthropic: Claude, u Ollama local si hay ANTHROPIC_BASE_URL. */
+export function crearCliente() {
+  return new Anthropic({ baseURL: process.env.ANTHROPIC_BASE_URL || undefined, apiKey: process.env.ANTHROPIC_API_KEY || "ollama", timeout: 5 * 60 * 1000 });
+}
+export const proveedor = () => (process.env.ANTHROPIC_BASE_URL ? `local (${process.env.ANTHROPIC_BASE_URL})` : "claude");
+export const modelo = () => MODEL;
 const MAX_TURNOS = 8;
 let client: Anthropic | null = null;
 
@@ -21,7 +27,7 @@ export function modoAgente(): Modo {
   const m = (process.env.AGENT_MODE ?? "").toLowerCase();
   if (m === "live") return "live";
   if (m === "replay" || m === "guion") return "replay";
-  return process.env.ANTHROPIC_API_KEY ? "live" : "replay";
+  return process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_BASE_URL ? "live" : "replay";
 }
 
 // Cola: un evento a la vez, para que la línea de tiempo sea legible y el estado consistente.
@@ -107,7 +113,7 @@ async function procesarEventoInterno(ev: EventoEntrada, modo: Modo) {
 }
 
 async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; r: ToolResult }[]) {
-  client ??= new Anthropic();
+  client ??= crearCliente();
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
   for (let turno = 0; turno < MAX_TURNOS; turno++) {
     const resp = await client.messages.create({ model: MODEL, max_tokens: 2048, system: SYSTEM_PROMPT, tools: TOOL_DEFS, messages });

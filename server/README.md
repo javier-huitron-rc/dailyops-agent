@@ -32,7 +32,7 @@ server/
 data/               mock: clientes, tarifas, histórico (52), correos EML-001..009, tracking TRK-001..005
 ```
 
-**Modos:** `live` usa Claude con las tools; `replay` ejecuta un guion fijo por las mismas tools y reglas (sirve para desarrollar el front sin llave y como respaldo en la demo). `GET /api/health` dice cuál está activo.
+**Modos:** `live` usa un modelo con las tools: Claude (con `ANTHROPIC_API_KEY`) o un modelo local gratis con Ollama (con `ANTHROPIC_BASE_URL=http://localhost:11434`, ver `.env.example`); `replay` ejecuta un guion fijo por las mismas tools y reglas (sirve para desarrollar el front sin llave y como respaldo en la demo). `GET /api/health` dice cuál está activo.
 
 **Red de seguridad:** si el LLM no escala algo que debía (banderas críticas, costo fuera de rango, bloqueo de una regla, incidencia con impacto), el código lo escala solo.
 
