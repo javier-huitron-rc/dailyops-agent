@@ -9,6 +9,7 @@ import type { Decision } from "./components/Decisions";
 import { Pilot } from "./components/Pilot";
 import { Queue } from "./components/Queue";
 import { Quotes, Shipments } from "./components/Records";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { Results } from "./components/Results";
 
 type View = "trabajo" | "cotizaciones" | "embarques" | "resultados";
@@ -128,6 +129,7 @@ export default function App() {
           <nav aria-label="Secciones">
             {VIEWS.map(([id, text]) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>{text}</button>)}
           </nav>
+          <ThemeToggle />
           <details className="menu" ref={menu}>
             <summary>Opciones de la demo</summary>
             <div className="menu-list">

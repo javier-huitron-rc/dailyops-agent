@@ -137,7 +137,7 @@ export function CaseView({ id, inbox, state, timeline, status, disabled, onBack,
       {!pending.length && !working && next.group === "team" && <EscalationBox who={next.who} what={next.what} escalation={file.escalations.at(-1)} />}
       {!pending.length && !working && next.group === "agent" && item && (
         <section className="action action-agent">
-          <Pilot mood="idle" />
+          <Pilot mood="idle" small />
           <p>{next.what}</p>
           <button className="btn btn-primary" disabled={disabled} onClick={() => onRun(upcoming!.email ? "email" : "tracking", item.id)}>Que DailyPilot lo atienda</button>
         </section>
