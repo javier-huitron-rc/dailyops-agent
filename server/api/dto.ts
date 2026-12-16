@@ -56,7 +56,7 @@ const ROL: Record<Rol, string> = { PRICING: "pricing", VENTAS: "ventas", OPERACI
 const modo = (m?: string) => (m === "AEREO" ? "aereo" : "maritimo");
 
 function equipo(c: Cotizacion) {
-  if (c.modo === "AEREO") return c.bultos?.length ? `${c.bultos.reduce((s, b) => s + b.cantidad, 0)} bultos` : undefined;
+  if (c.modo === "AEREO") return c.bultos?.length ? `${c.bultos.reduce((s, b) => s + b.cantidad, 0)} bultos${c.servicio_aereo ? ` · ${c.servicio_aereo}` : ""}` : undefined;
   if (c.modalidad === "FCL") return c.contenedores?.map((k) => `${k.cantidad}x${k.tipo}`).join(" + ");
   if (c.modalidad === "LCL") return c.volumen_cbm != null ? `LCL ${c.volumen_cbm} cbm` : "LCL";
 }
@@ -72,7 +72,7 @@ export function costosDTO(c: Cotizacion) {
     suggested_sell_usd: k.precio_sugerido_usd,
     estimated_margin_pct: Math.round(k.margen * 1000) / 10,
     confidence: conf,
-    justification: `${k.peso_cobrable_kg ? `Peso cobrable ${k.peso_cobrable_kg} kg (volumétrico ${k.peso_volumetrico_kg} kg). ` : ""}Tarifa vigente ${k.ruta_id}: ${k.costo_comparable} ${u} vs. mediana ${k.mediana} de ${k.comparables.length} cotizaciones comparables (${k.desviacion_pct}%${k.dentro_de_rango ? ", dentro de ±15%" : ", FUERA de ±15%"}). Margen objetivo 15%.`,
+    justification: `${k.peso_cobrable_kg ? `Servicio ${k.servicio}. Peso cobrable ${k.peso_cobrable_kg} kg (volumétrico ${k.peso_volumetrico_kg} kg con factor ${k.factor_volumetrico}). ` : ""}Tarifa vigente ${k.ruta_id}: ${k.costo_comparable} ${u} vs. mediana ${k.mediana} de ${k.comparables.length} cotizaciones comparables (${k.desviacion_pct}%${k.dentro_de_rango ? ", dentro de ±15%" : ", FUERA de ±15%"}). Margen objetivo 15%.`,
     sources: k.comparables.map((x) => x.id),
     breakdown_usd: k.desglose,                 // extra
     valid_until: k.vigencia_hasta,             // extra
@@ -89,6 +89,8 @@ export function quoteDTO(c: Cotizacion) {
     approval: ap ? { by: usuarioPorRol(ap.rol)?.id ?? ap.rol, decision: ap.estatus === "APROBADA" ? "approve" : "reject", final_sell_usd: c.costo?.precio_sugerido_usd, comment: ap.comentario, at: ap.resuelta! } : null,
     created_at: c.recibido,
     flags: c.banderas,                         // extra: banderas de riesgo detectadas
+    air_service: c.servicio_aereo,             // extra: STD | FLASH | NFO
+    air_shipment_type: c.tipo_envio_aereo,     // extra: CARGA | PAQUETERIA
     shipment_id: c.embarque_id,                // extra
   };
 }

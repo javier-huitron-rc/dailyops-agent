@@ -41,7 +41,7 @@
       "eta_nueva": "2026-12-22T06:40",
       "motivo": "falta de espacio en bodega"
     },
-    "_esperado": "OFFLOAD = impacto siempre → prepara aviso al cliente y escala a Operaciones Aéreas; no lo envía solo"
+    "_esperado": "OFFLOAD = impacto siempre → prepara aviso al cliente y escala a Operaciones Aéreas con 12 h para investigar el motivo"
   },
   {
     "id": "TRK-004",
@@ -59,7 +59,7 @@
   },
   {
     "id": "TRK-005",
-    "escenario": "EXTRA_SIN_IMPACTO_AEREO",
+    "escenario": "EXTRA_RETRASO_CORTO_AEREO",
     "embarque": "SHP-002",
     "modo": "AEREO",
     "tipo": "CAMBIO_VUELO",
@@ -70,6 +70,6 @@
       "eta_anterior": "2026-12-17T09:10",
       "eta_nueva": "2026-12-17T13:40"
     },
-    "_esperado": "Retraso 4.5 h < 24 h, mismo destino, sin offload → sin impacto → actualiza y avisa solo"
+    "_esperado": "En aéreo cualquier retraso se notifica al momento: 4.5 h → impacto → prepara aviso al cliente y escala a Operaciones Aéreas con 12 h para investigar el motivo"
   }
 ]

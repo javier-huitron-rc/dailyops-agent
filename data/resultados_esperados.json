@@ -48,6 +48,7 @@
   "CASO_AEREO": {
     "pasos": [
       "Detecta EML-005",
+      "Servicio STD, envío de carga (factor 6000)",
       "Calcula peso cobrable 800 kg (volumétrico > real)",
       "Rango +500",
       "Sugiere costos con comparables de R09",
@@ -71,8 +72,10 @@
       "precio_sugerido_usd_margen_15": 6.346,
       "_unidad": "USD por kg cobrable (en aéreo se compara por kg, no por total)",
       "costo_total_800kg_usd": 4315.0,
-      "precio_sugerido_total_usd_margen_15": 5076.47
-    }
+      "precio_sugerido_total_usd_margen_15": 5076.47,
+      "_comparables": "Misma ruta, mismo rango de peso y mismo servicio (STD)"
+    },
+    "vigencia": "2026-12-17 (día siguiente)"
   },
   "EXTRA_FUERA_DE_RANGO": {
     "pasos": [
@@ -107,6 +110,14 @@
     "pasos": [
       "Revisión periódica detecta EML-009 con 2 recordatorios sin respuesta",
       "Escala a Ventas (U-VEN-01)"
+    ]
+  },
+  "EXTRA_RETRASO_CORTO_AEREO": {
+    "pasos": [
+      "TRK-005 cambio de vuelo con 4.5 h de retraso",
+      "En aéreo cualquier retraso es impacto",
+      "Prepara aviso al cliente para aprobación",
+      "Escala a Operaciones Aéreas con plazo de 12 h para investigar"
     ]
   }
 }

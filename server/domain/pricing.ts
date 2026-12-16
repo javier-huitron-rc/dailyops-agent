@@ -1,19 +1,24 @@
 // Cálculos de costo deterministas. El LLM nunca inventa números: los pide aquí.
 import { data } from "../store.js";
-import type { Bulto, Contenedor, Cotizacion, ResultadoCosto } from "../types.js";
+import type { Bulto, Contenedor, Cotizacion, ResultadoCosto, TipoEnvioAereo } from "../types.js";
 
 const cfg = data.config;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-export function pesoVolumetrico(bultos: Bulto[]): number {
-  return r2(bultos.reduce((s, b) => s + (b.largo_cm * b.ancho_cm * b.alto_cm) / cfg.factor_volumetrico_aereo_cm3_por_kg * b.cantidad, 0));
+/** Carga aérea: 6000 cm³/kg. Paquetería: 5000 cm³/kg. */
+export const factorVolumetrico = (tipo: TipoEnvioAereo = "CARGA"): number => cfg.factor_volumetrico_aereo_cm3_por_kg[tipo];
+
+export function pesoVolumetrico(bultos: Bulto[], factor = factorVolumetrico()): number {
+  return r2(bultos.reduce((s, b) => s + (b.largo_cm * b.ancho_cm * b.alto_cm) / factor * b.cantidad, 0));
 }
 
-export function pesoCobrable(bultos: Bulto[], pesoRealKg: number) {
-  const vol = pesoVolumetrico(bultos);
+/** Peso cobrable = el mayor entre real y volumétrico. Flete y recargos se cobran sobre este peso. */
+export function pesoCobrable(bultos: Bulto[], pesoRealKg: number, tipo: TipoEnvioAereo = "CARGA") {
+  const factor = factorVolumetrico(tipo);
+  const vol = pesoVolumetrico(bultos, factor);
   const cobrable = Math.max(vol, pesoRealKg);
-  return { peso_real_kg: pesoRealKg, peso_volumetrico_kg: vol, peso_cobrable_kg: cobrable, usado: cobrable === vol && vol > pesoRealKg ? "VOLUMETRICO" : "REAL" };
+  return { peso_real_kg: pesoRealKg, peso_volumetrico_kg: vol, peso_cobrable_kg: cobrable, factor, usado: cobrable === vol && vol > pesoRealKg ? "VOLUMETRICO" : "REAL" };
 }
 
 export function rangoAereo(kg: number): string {
@@ -64,17 +69,22 @@ export function calcularCosto(c: Cotizacion, hoyISO: string): ResultadoCosto | C
     comps = hist.filter((h) => h.modalidad === "LCL").slice(0, cfg.comparables_n).map((h) => ({ id: h.id, valor: r2(h.costo_total_usd / h.wm) }));
     extra = { unidad: "USD_TOTAL" };
   } else if (c.modo === "AEREO") {
-    if (!c.bultos?.length || c.peso_kg == null) return { error: "Aéreo requiere bultos con dimensiones y peso real", faltantes: ["bultos", "peso_kg"].filter((f) => (f === "bultos" ? !c.bultos?.length : c.peso_kg == null)) };
-    const pc = pesoCobrable(c.bultos, c.peso_kg);
+    const falt = [!c.bultos?.length && "bultos", c.peso_kg == null && "peso_kg", !c.servicio_aereo && "servicio_aereo", !c.tipo_envio_aereo && "tipo_envio_aereo"].filter(Boolean) as string[];
+    if (falt.length) return { error: "Aéreo requiere bultos con dimensiones, peso real, servicio (STD/FLASH/NFO) y tipo de envío (carga/paquetería)", faltantes: falt };
+    const servicio = c.servicio_aereo!;
+    const tarifaServicio = t.flete_por_kg_cobrable[servicio];
+    if (!tarifaServicio) return { error: `SIN_TARIFA: no hay tarifa ${servicio} para ${c.origen}→${c.destino}` };
+    const pc = pesoCobrable(c.bultos!, c.peso_kg!, c.tipo_envio_aereo);
     const kg = pc.peso_cobrable_kg; const rango = rangoAereo(kg);
-    desglose.flete = r2(Math.max(t.flete_por_kg_cobrable[rango] * kg, t.minimo));
+    desglose.flete = r2(Math.max(tarifaServicio[rango] * kg, t.minimo));
     desglose.recargo_combustible = r2(t.recargo_combustible_por_kg * kg);
     desglose.recargo_seguridad = r2(t.recargo_seguridad_por_kg * kg);
     desglose.cargos_origen = t.cargos_origen_por_embarque; desglose.cargos_destino = t.cargos_destino_por_embarque;
     total = Object.values(desglose).reduce((a, b) => a + b, 0);
     comparable = r3(total / kg);
-    comps = hist.filter((h) => h.rango_peso === rango).slice(0, cfg.comparables_n).map((h) => ({ id: h.id, valor: r3(h.costo_total_usd / h.peso_cobrable_kg) }));
-    extra = { peso_cobrable_kg: kg, peso_volumetrico_kg: pc.peso_volumetrico_kg, rango_peso: rango };
+    // Comparables aéreos: misma ruta, mismo rango de peso y mismo servicio.
+    comps = hist.filter((h) => h.rango_peso === rango && (h.servicio ?? "STD") === servicio).slice(0, cfg.comparables_n).map((h) => ({ id: h.id, valor: r3(h.costo_total_usd / h.peso_cobrable_kg) }));
+    extra = { peso_cobrable_kg: kg, peso_volumetrico_kg: pc.peso_volumetrico_kg, rango_peso: rango, servicio, factor_volumetrico: pc.factor };
   } else {
     return { error: "Falta modalidad (FCL/LCL)", faltantes: ["modalidad"] };
   }

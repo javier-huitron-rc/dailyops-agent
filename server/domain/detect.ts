@@ -54,7 +54,7 @@ export function faltantes(c: Cotizacion): string[] {
     if (c.modalidad === "FCL") { need("contenedores", !!c.contenedores?.length); need("peso_kg"); }
     if (c.modalidad === "LCL") { need("peso_kg"); need("volumen_cbm"); }
   }
-  if (c.modo === "AEREO") { need("bultos", !!c.bultos?.length); need("peso_kg"); }
+  if (c.modo === "AEREO") { need("bultos", !!c.bultos?.length); need("peso_kg"); need("servicio_aereo"); need("tipo_envio_aereo"); }
   return f;
 }
 
@@ -64,7 +64,9 @@ export function evaluarImpacto(evento: any, emb: Embarque) {
   const motivos: string[] = [];
   const d = evento.dato ?? {};
   const retraso = Math.max(horas(d.eta_anterior, d.eta_nueva), horas(d.etd_anterior, d.etd_nueva));
-  if (retraso >= data.config.impacto_retraso_horas) motivos.push(`RETRASO_${Math.round(retraso)}H`);
+  // Marítimo: impacto desde 24 h. Aéreo: cualquier retraso se notifica al momento.
+  const umbral = emb.modo === "AEREO" ? data.config.impacto_aereo_retraso_horas : data.config.impacto_retraso_horas;
+  if (retraso > 0 && retraso >= umbral) motivos.push(`RETRASO_${Math.round(retraso * 10) / 10}H`);
   if (emb.modo === "AEREO" && (data.config.impacto_aereo_siempre as string[]).includes(evento.tipo)) motivos.push(`AEREO_SIEMPRE_${evento.tipo}`);
   if (d.eta_nueva && emb.fecha_entrega_requerida && d.eta_nueva.slice(0, 10) > String(emb.fecha_entrega_requerida).slice(0, 10)) motivos.push("CRUZA_FECHA_ENTREGA");
   return { impacto: motivos.length > 0, retraso_horas: Math.round(retraso * 10) / 10, motivos };

@@ -23,7 +23,7 @@ export function escalar(e: Escalamiento, etapa: "COTIZACION" | "EMBARQUE" | "REV
   const ventas = nombreVentas(cot);
   const personas = e.roles.map((r) => (r === "VENTAS" && ventas ? ventas.nombre : usuarioPorRol(r)?.nombre ?? r));
   const regla = origen === "red_de_seguridad" ? "RED_DE_SEGURIDAD" : "ESCALAMIENTO";
-  store.paso({ caso_id: e.caso_id, tipo: "escalo", titulo: `Escaló a ${personas.join(" y ")}`, detalle: e.que_paso, nivel: "LEER_Y_ALERTAR", regla, data: { ...e, personas } });
+  store.paso({ caso_id: e.caso_id, tipo: "escalo", titulo: `Escaló a ${personas.join(" y ")}`, detalle: e.vence ? `${e.que_paso} · Plazo para investigar: ${e.vence}` : e.que_paso, nivel: "LEER_Y_ALERTAR", regla, data: { ...e, personas } });
   store.registrar({ caso_id: e.caso_id, etapa, leyo: e.que_reviso, decidio: `Escalar: ${e.por_que_no_actuo}`, nivel: "LEER_Y_ALERTAR", regla, hizo: `escalar → ${e.roles.join(", ")}`, resultado: "Caso en pausa hasta respuesta humana" });
   store.emitirEstado();
 }

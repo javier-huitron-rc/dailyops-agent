@@ -1,7 +1,7 @@
 // Ciclo del agente: evento → (Claude o guion) propone tools → motor de reglas decide → herramientas actúan → timeline.
 import Anthropic from "@anthropic-ai/sdk";
 import { data, store, clientePorCorreo } from "../store.js";
-import { TOOL_DEFS, ejecutarTool, resolverCasoDeCorreo, resolverEmbarque, type ToolResult } from "../tools/index.js";
+import { TOOL_DEFS, ejecutarTool, resolverCasoDeCorreo, resolverEmbarque, plazoAereo, type ToolResult } from "../tools/index.js";
 import { banderasCriticas, rolesPorBanderas, rolOps } from "../rules/engine.js";
 import { evaluarImpacto } from "../domain/detect.js";
 import { escalar, revisionPeriodica } from "../domain/actions.js";
@@ -133,7 +133,7 @@ function redDeSeguridad(ev: EventoEntrada, ctx: Ctx, llamadas: { tool: string; r
   const escalo = llamadas.some((l) => l.tool === "escalar" && l.r.ok);
   if (escalo) return;
   const auto = (caso: string, roles: Rol[], que_paso: string, por_que: string) =>
-    escalar({ caso_id: caso, roles, que_paso, que_reviso: `Evento ${"id" in ev ? ev.id : ev.tipo} y reglas del motor`, por_que_no_actuo: por_que, opciones: ["Revisar el caso y decidir"], que_necesita: "Que una persona revise el caso" },
+    escalar({ caso_id: caso, roles, que_paso, que_reviso: `Evento ${"id" in ev ? ev.id : ev.tipo} y reglas del motor`, por_que_no_actuo: por_que, opciones: ["Revisar el caso y decidir"], que_necesita: "Que una persona revise el caso", vence: plazoAereo(caso) },
       ctx.emb ? "EMBARQUE" : "COTIZACION", "red_de_seguridad");
 
   const bloqueos = llamadas.filter((l) => l.r.veredicto?.decision === "BLOQUEAR" && l.r.veredicto.escalar_a?.length);

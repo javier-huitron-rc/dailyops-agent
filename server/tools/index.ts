@@ -1,6 +1,6 @@
 // Herramientas simuladas que Claude puede usar. Cada una pasa por el motor de reglas antes de actuar.
 import type Anthropic from "@anthropic-ai/sdk";
-import { data, store, clientePorCorreo, clientePorId, usuarioPorRol } from "../store.js";
+import { data, store, clientePorCorreo, clientePorId, usuarioPorRol, ahoraLocal } from "../store.js";
 import { evaluar, banderasCriticas, rolesPorBanderas, rolOps, type Accion, type Veredicto } from "../rules/engine.js";
 import { calcularCosto } from "../domain/pricing.js";
 import { faltantes, indiciosMercanciaPeligrosa, instruccionIncrustada, pideDatosDeOtroCliente, evaluarImpacto } from "../domain/detect.js";
@@ -27,6 +27,8 @@ export const TOOL_DEFS: Anthropic.Tool[] = [
         mercancia: { type: ["string", "null"] },
         peso_kg: { type: ["number", "null"], description: "Peso real total en kg" },
         volumen_cbm: { type: ["number", "null"] },
+        servicio_aereo: { type: ["string", "null"], enum: ["STD", "FLASH", "NFO", null], description: "Solo aéreo: STD estándar, FLASH prioritario, NFO next flight out" },
+        tipo_envio_aereo: { type: ["string", "null"], enum: ["CARGA", "PAQUETERIA", null], description: "Solo aéreo: CARGA (factor 6000) o PAQUETERIA (factor 5000)" },
         bultos: { type: ["array", "null"], items: { type: "object", properties: { largo_cm: { type: "number" }, ancho_cm: { type: "number" }, alto_cm: { type: "number" }, cantidad: { type: "number" } }, required: ["largo_cm", "ancho_cm", "alto_cm", "cantidad"] } },
         contenedores: { type: ["array", "null"], items: { type: "object", properties: { tipo: { type: "string", enum: ["20", "40", "40HC"] }, cantidad: { type: "number" } }, required: ["tipo", "cantidad"] } },
         fecha_estimada: { type: ["string", "null"] },
@@ -136,7 +138,7 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     }
     decidio(cot.id, "registrar_solicitud", v, input.razon);
     cot.correos.push(correo.id); store.correoACaso.set(correo.id, cot.id);
-    const campos = ["modo", "direccion", "modalidad", "origen", "destino", "incoterm", "mercancia", "peso_kg", "volumen_cbm", "bultos", "contenedores", "fecha_estimada"] as const;
+    const campos = ["modo", "direccion", "modalidad", "origen", "destino", "incoterm", "mercancia", "peso_kg", "volumen_cbm", "bultos", "servicio_aereo", "tipo_envio_aereo", "contenedores", "fecha_estimada"] as const;
     for (const k of campos) if (input[k] != null && input[k] !== "") (cot as any)[k] = input[k];
     if (cot.modo === "AEREO") delete cot.modalidad;
 
@@ -193,7 +195,7 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     const u = r.unidad === "USD_POR_KG" ? "USD/kg" : "USD";
     store.paso({
       caso_id: cot.id, tipo: "herramienta", titulo: `Costos sugeridos: USD ${r.costo_total_usd.toLocaleString("en-US")}`,
-      detalle: `${r.peso_cobrable_kg ? `Peso cobrable ${r.peso_cobrable_kg} kg (volumétrico ${r.peso_volumetrico_kg}, real ${cot.peso_kg}) · ` : ""}${r.costo_comparable} ${u} vs. mediana ${r.mediana} (${r.desviacion_pct}%) · precio sugerido USD ${r.precio_sugerido_usd}`,
+      detalle: `${r.peso_cobrable_kg ? `${r.servicio} · peso cobrable ${r.peso_cobrable_kg} kg (volumétrico ${r.peso_volumetrico_kg} con factor ${r.factor_volumetrico}, real ${cot.peso_kg}) · ` : ""}${r.costo_comparable} ${u} vs. mediana ${r.mediana} (${r.desviacion_pct}%) · precio sugerido USD ${r.precio_sugerido_usd}`,
       nivel: "PREPARAR", regla: r.dentro_de_rango ? "DENTRO_DE_RANGO" : "FUERA_DE_RANGO", data: r,
     });
     store.registrar({ caso_id: cot.id, etapa: "COTIZACION", modo: cot.modo, leyo: `Tarifa ${r.ruta_id} + ${r.comparables.length} comparables`, decidio: "Sugerir costo", nivel: "PREPARAR", regla: r.dentro_de_rango ? "DENTRO_DE_RANGO" : "FUERA_DE_RANGO", hizo: "sugerir_costos", resultado: `USD ${r.costo_total_usd}, desviación ${r.desviacion_pct}%` });
@@ -266,7 +268,7 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     store.emitirEstado();
     return {
       ok: true, veredicto: v, resultado: { embarque_id: emb.id, impacto: imp, embarque: emb },
-      siguiente: imp.impacto ? `Tiene impacto: redacta el aviso al cliente con notificar_cliente (quedará para aprobación) y escala a ${rolOps(emb)}.` : "Sin impacto: avisa al cliente con notificar_cliente.",
+      siguiente: imp.impacto ? `Tiene impacto: redacta el aviso al cliente con notificar_cliente (quedará para aprobación) y escala a ${rolOps(emb)}${emb.modo === "AEREO" ? " ya; tiene 12 h para investigar el motivo" : ""}.` : "Sin impacto: avisa al cliente con notificar_cliente.",
     };
   },
 
@@ -296,11 +298,18 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     const caso = input.caso_id;
     const v = evaluar("ESCALAR");
     decidio(caso, "escalar", v, input.razon);
-    const e: Escalamiento = { caso_id: caso, roles: input.roles, que_paso: input.que_paso, que_reviso: input.que_reviso, por_que_no_actuo: input.por_que_no_actuo, opciones: input.opciones, que_necesita: input.que_necesita };
+    const e: Escalamiento = { caso_id: caso, roles: input.roles, que_paso: input.que_paso, que_reviso: input.que_reviso, por_que_no_actuo: input.por_que_no_actuo, opciones: input.opciones, que_necesita: input.que_necesita, vence: plazoAereo(caso) };
     escalarAccion(e, store.embarques.has(caso) ? "EMBARQUE" : "COTIZACION");
     return { ok: true, veredicto: v, resultado: { escalado_a: input.roles }, siguiente: "Caso en pausa. Termina tu turno." };
   },
 };
+
+/** En aéreo, operaciones tiene 12 h para investigar el motivo de un retraso o incidencia. */
+export function plazoAereo(caso: string): string | undefined {
+  const emb = store.embarques.get(caso);
+  if (emb?.modo !== "AEREO") return undefined;
+  return ahoraLocal(new Date(Date.now() + data.config.plazo_investigacion_aereo_horas * 3600000));
+}
 
 export function resolverEmbarque(ref: string): string | undefined {
   const m = ref.match(/^\{\{EMBARQUE_(.+)\}\}$/);

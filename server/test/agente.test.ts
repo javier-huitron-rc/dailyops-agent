@@ -33,7 +33,7 @@ test("impacto de tracking", () => {
   const emb = store.embarques.get("SHP-001")!;
   assert.equal(evaluarImpacto(data.tracking.find((t) => t.id === "TRK-004"), emb).impacto, true);
   const aereo = store.embarques.get("SHP-002")!;
-  assert.equal(evaluarImpacto(data.tracking.find((t) => t.id === "TRK-005"), aereo).impacto, false);
+  assert.equal(evaluarImpacto(data.tracking.find((t) => t.id === "TRK-005"), aereo).impacto, true, "en aéreo cualquier retraso es impacto");
 });
 
 test("CASO NORMAL: costo, aprobación, envío, embarque", async () => {
@@ -116,4 +116,28 @@ test("cálculo directo coincide con resultados_esperados (marítimo)", () => {
   const r = calcularCosto({ modo: "MARITIMO", modalidad: "FCL", origen: "CNSHA", destino: "MXZLO", contenedores: [{ tipo: "40HC", cantidad: 1 }] } as any, store.ahora);
   assert.ok(!("error" in r));
   if (!("error" in r)) assert.equal(r.mediana, esperado.CASO_NORMAL.costos.mediana_usd);
+});
+
+test("AÉREO: paquetería usa factor 5000 y carga 6000", () => {
+  const b = [{ largo_cm: 50, ancho_cm: 40, alto_cm: 30, cantidad: 2 }];
+  assert.equal(pesoCobrable(b, 1, "CARGA").peso_cobrable_kg, 20);
+  assert.equal(pesoCobrable(b, 1, "PAQUETERIA").peso_cobrable_kg, 24);
+});
+
+test("AÉREO: vigencia al día siguiente, comparables del mismo servicio y FLASH sin histórico escala", async () => {
+  await correo("EML-005");
+  const c = cotDe("EML-005");
+  assert.equal(c.costo!.vigencia_hasta, "2026-12-17");
+  assert.equal(c.costo!.servicio, "STD");
+  const flash = calcularCosto({ ...c, servicio_aereo: "FLASH" } as any, store.ahora);
+  assert.ok(!("error" in flash) && flash.comparables.length === 0, "no hay histórico FLASH en PVG→MEX");
+});
+
+test("AÉREO: retraso corto (TRK-005) pide aprobación del aviso y escala con plazo de 12 h", async () => {
+  await tracking("TRK-005");
+  const a = [...store.aprobaciones.values()].find((x) => x.caso_id === "SHP-002");
+  assert.equal(a?.rol, "OPERACIONES_AEREAS");
+  const e = store.escalamientos.at(-1)!;
+  assert.deepEqual(e.roles, ["OPERACIONES_AEREAS"]);
+  assert.ok(e.vence, "lleva plazo para investigar");
 });

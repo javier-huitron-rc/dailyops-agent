@@ -17,9 +17,8 @@
   ],
   "vigencia_dias": {
     "MARITIMO": 15,
-    "AEREO": 7
+    "AEREO": 1
   },
-  "factor_volumetrico_aereo_cm3_por_kg": 6000,
   "rangos_peso_aereo_kg": [
     "MIN",
     "-45",
@@ -47,5 +46,18 @@
   ],
   "dominios_internos": [
     "racingcargo-demo.example"
-  ]
+  ],
+  "_nota_vigencia_aerea": "Las tarifas aéreas pueden cambiar al día siguiente según espacio y tipo de servicio: la cotización aérea vale hasta el día siguiente.",
+  "factor_volumetrico_aereo_cm3_por_kg": {
+    "CARGA": 6000,
+    "PAQUETERIA": 5000
+  },
+  "servicios_aereos": {
+    "STD": "Estándar",
+    "FLASH": "Prioritario",
+    "NFO": "Next flight out"
+  },
+  "impacto_aereo_retraso_horas": 0,
+  "plazo_investigacion_aereo_horas": 12,
+  "_nota_impacto_aereo": "En aéreo cualquier retraso se notifica al momento; operaciones tiene hasta 12 h para investigar el motivo."
 }

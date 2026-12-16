@@ -51,13 +51,15 @@
     "de": "logistica@refaccionesbajio-demo.example",
     "para": "cotizaciones@racingcargo-demo.example",
     "asunto": "Cotización aérea Shanghái (PVG) - CDMX",
-    "cuerpo": "Buen día, necesitamos cotizar carga aérea de Shanghái Pudong a Ciudad de México, EXW. Son 5 bultos de 120 x 80 x 100 cm cada uno, peso total real 400 kg. Refacciones automotrices (filtros y empaques), carga general. Urge que llegue antes del 23 de diciembre.\n\nGracias, Logística · Refacciones Bajío DEMO",
+    "cuerpo": "Buen día, necesitamos cotizar carga aérea de Shanghái Pudong a Ciudad de México, EXW. Son 5 bultos de 120 x 80 x 100 cm cada uno, peso total real 400 kg. Refacciones automotrices (filtros y empaques), carga general. Servicio estándar (STD). Necesitamos que llegue antes del 23 de diciembre.\n\nGracias, Logística · Refacciones Bajío DEMO",
     "_calculo_esperado": {
       "volumetrico_por_bulto_kg": 160,
       "volumetrico_total_kg": 800,
       "peso_real_kg": 400,
       "peso_cobrable_kg": 800,
-      "rango": "+500"
+      "rango": "+500",
+      "servicio": "STD",
+      "factor": 6000
     }
   },
   {

@@ -6,6 +6,8 @@ export type Modalidad = "FCL" | "LCL";
 export type Nivel = "LEER_Y_ALERTAR" | "RECOMENDAR" | "PREPARAR" | "EJECUTAR";
 export type Rol = "PRICING" | "VENTAS" | "OPERACIONES_MARITIMAS" | "OPERACIONES_AEREAS";
 
+export type ServicioAereo = "STD" | "FLASH" | "NFO";
+export type TipoEnvioAereo = "CARGA" | "PAQUETERIA";
 export interface Bulto { largo_cm: number; ancho_cm: number; alto_cm: number; cantidad: number }
 export interface Contenedor { tipo: "20" | "40" | "40HC"; cantidad: number }
 
@@ -33,6 +35,8 @@ export interface Cotizacion {
   peso_kg?: number;
   volumen_cbm?: number;
   bultos?: Bulto[];
+  servicio_aereo?: ServicioAereo;   // STD, FLASH, NFO
+  tipo_envio_aereo?: TipoEnvioAereo; // CARGA (factor 6000) o PAQUETERIA (factor 5000)
   contenedores?: Contenedor[];
   fecha_estimada?: string;
   ruta_id?: string;
@@ -52,6 +56,8 @@ export interface ResultadoCosto {
   peso_cobrable_kg?: number;
   peso_volumetrico_kg?: number;
   rango_peso?: string;
+  servicio?: ServicioAereo;
+  factor_volumetrico?: number;
   desglose: Record<string, number>;
   costo_total_usd: number;
   costo_comparable: number;        // total (marítimo) o USD/kg (aéreo)
@@ -160,4 +166,5 @@ export interface Escalamiento {
   por_que_no_actuo: string;
   opciones: string[];
   que_necesita: string;
+  vence?: string;          // plazo para que la persona responda (aéreo: 12 h para investigar un retraso)
 }

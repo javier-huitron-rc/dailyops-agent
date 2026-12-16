@@ -33,7 +33,7 @@ export const GUION: Record<string, Paso[]> = {
       ...r("Banderas críticas: no se cotiza ni se responde con precio") }) },
   ],
   "EML-005": [
-    { tool: "registrar_solicitud", input: () => ({ correo_id: "EML-005", modo: "AEREO", direccion: "IMPORTACION", origen: "PVG", destino: "MEX", incoterm: "EXW", mercancia: "Refacciones automotrices (filtros y empaques), carga general", peso_kg: 400, bultos: [{ largo_cm: 120, ancho_cm: 80, alto_cm: 100, cantidad: 5 }], fecha_estimada: "Entrega antes del 23-dic-2026", ...r("Solicitud aérea completa de cliente registrado") }) },
+    { tool: "registrar_solicitud", input: () => ({ correo_id: "EML-005", modo: "AEREO", direccion: "IMPORTACION", origen: "PVG", destino: "MEX", incoterm: "EXW", mercancia: "Refacciones automotrices (filtros y empaques), carga general", peso_kg: 400, servicio_aereo: "STD", tipo_envio_aereo: "CARGA", bultos: [{ largo_cm: 120, ancho_cm: 80, alto_cm: 100, cantidad: 5 }], fecha_estimada: "Entrega antes del 23-dic-2026", ...r("Solicitud aérea completa de cliente registrado") }) },
     { tool: "sugerir_costos", input: (c) => ({ cotizacion_id: c.caso, ...r("Calcular peso cobrable y costo por kg") }) },
     { tool: "solicitar_aprobacion_cotizacion", input: (c) => ({ cotizacion_id: c.caso, resumen: resumenCosto(c.caso!), ...r("Costo dentro de rango; requiere aprobación de pricing") }) },
   ],
@@ -87,7 +87,17 @@ export const GUION: Record<string, Paso[]> = {
       que_necesita: "Que operaciones marítimas apruebe el aviso y defina el plan de entrega.",
       ...r("Incidencia con impacto") }) },
   ],
-  "TRK-005": tracking("TRK-005", "Le informamos que su carga viajará en el vuelo ACN 412 con llegada a Houston hoy a las 13:40 (antes 09:10). No afecta su fecha de entrega. Equipo Racing Cargo"),
+  "TRK-005": [
+    ...tracking("TRK-005", "Le informamos que su carga cambió del vuelo ACN 410 al ACN 412 y la llegada estimada a Houston pasa de las 09:10 a las 13:40 de hoy. Estamos confirmando el motivo con la aerolínea y le avisaremos cualquier novedad. Equipo Racing Cargo"),
+    { tool: "escalar", input: (c) => ({
+      caso_id: c.emb, roles: ["OPERACIONES_AEREAS"],
+      que_paso: "Cambio de vuelo ACN 410 → ACN 412: la llegada a Houston se retrasa 4.5 h (09:10 → 13:40).",
+      que_reviso: "Evento TRK-005, fecha de entrega requerida (18-dic) y la regla aérea: cualquier retraso se notifica al momento.",
+      por_que_no_actuo: "El aviso al cliente queda listo para aprobación y el motivo del cambio lo debe investigar operaciones.",
+      opciones: ["Aprobar el aviso tal cual", "Confirmar el motivo con la aerolínea antes de avisar", "Llamar al cliente"],
+      que_necesita: "Que operaciones aéreas apruebe el aviso e investigue el motivo en las próximas 12 h.",
+      ...r("Retraso aéreo: se notifica al momento") }) },
+  ],
 };
 
 function tracking(id: string, mensaje: string): Paso[] {
