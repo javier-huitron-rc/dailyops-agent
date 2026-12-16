@@ -42,24 +42,59 @@
     "correo": "gerencia.ops@racingcargo-demo.example"
   },
   {
-    "id": "AGT-DP-01",
-    "nombre": "DailyPilot (agente)",
+    "id": "AGT-COT",
+    "nombre": "Agente Cotizador",
     "rol": "AGENTE",
-    "correo": "dailypilot@racingcargo-demo.example",
+    "dueno": "U-GCO-01",
+    "correo": "cotizador@racingcargo-demo.example",
+    "herramientas": [
+      "registrar_solicitud",
+      "pedir_datos_faltantes",
+      "sugerir_costos",
+      "solicitar_aprobacion_cotizacion",
+      "enviar_cotizacion",
+      "abrir_embarque",
+      "escalar"
+    ],
     "permisos": [
       "leer_correo",
       "leer_zeniix",
       "crear_cotizacion",
       "actualizar_cotizacion_propia",
       "abrir_embarque",
+      "enviar_correo_cliente_solicitud_datos",
+      "notificar_interno"
+    ],
+    "permisos_bloqueados": [
+      "enviar_cotizacion_sin_aprobacion",
+      "modificar_embarques",
+      "avisos_de_tracking",
+      "cancelar",
+      "leer_datos_bancarios"
+    ]
+  },
+  {
+    "id": "AGT-SEG",
+    "nombre": "Agente de Seguimiento",
+    "rol": "AGENTE",
+    "dueno": "U-GOP-01",
+    "correo": "seguimiento@racingcargo-demo.example",
+    "herramientas": [
+      "procesar_tracking",
+      "notificar_cliente",
+      "escalar"
+    ],
+    "permisos": [
+      "leer_tracking",
       "actualizar_embarque_asignado",
       "enviar_correo_cliente_informativo",
       "notificar_interno"
     ],
     "permisos_bloqueados": [
-      "enviar_cotizacion_sin_aprobacion",
-      "cancelar",
+      "ver_o_cambiar_precios",
+      "crear_cotizacion",
       "aceptar_cargos_extra",
+      "cancelar",
       "leer_datos_bancarios"
     ]
   }

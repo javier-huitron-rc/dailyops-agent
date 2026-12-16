@@ -156,6 +156,7 @@ export interface EntradaBitacora {
   hizo: string;
   resultado: string;
   aprobo?: string;
+  agente?: string;       // subagente que actuó (AGT-COT, AGT-SEG)
 }
 
 export interface Escalamiento {

@@ -5,7 +5,7 @@ import { TOOL_DEFS, ejecutarTool, resolverCasoDeCorreo, resolverEmbarque, plazoA
 import { banderasCriticas, rolesPorBanderas, rolOps } from "../rules/engine.js";
 import { evaluarImpacto } from "../domain/detect.js";
 import { escalar, revisionPeriodica } from "../domain/actions.js";
-import { SYSTEM_PROMPT } from "./prompt.js";
+import { subagenteParaEvento, COTIZADOR, type Subagente } from "./agentes.js";
 import { GUION, type Ctx } from "./guion.js";
 import type { Rol } from "../types.js";
 
@@ -65,10 +65,12 @@ const sinPistas = (o: any) => Object.fromEntries(Object.entries(o).filter(([k]) 
 
 async function procesarEvento(ev: EventoEntrada, modo: Modo) {
   store.casoActual = casoDe(ev);
-  store.enCurso = { case_id: store.casoActual, since: new Date().toISOString() };
+  const agente = subagenteParaEvento(ev);
+  store.agenteActual = agente.id;
+  store.enCurso = { case_id: store.casoActual, since: new Date().toISOString(), agent: agente.id };
   store.emitirEstado();
   try {
-    return await procesarEventoInterno(ev, modo);
+    return await procesarEventoInterno(ev, modo, agente);
   } catch (e: any) {
     store.paso({ caso_id: "id" in ev ? ev.id : "RELOJ", tipo: "error", titulo: "Error al procesar", detalle: mensajeError(e) });
     throw e;
@@ -89,8 +91,8 @@ export function mensajeError(e: any): string {
   return msg;
 }
 
-async function procesarEventoInterno(ev: EventoEntrada, modo: Modo) {
-  if (ev.tipo === "reloj") { relojN++; revisionPeriodica(ev.horas ?? 24); return { ok: true, case_id: store.casoActual }; }
+async function procesarEventoInterno(ev: EventoEntrada, modo: Modo, agente: Subagente = COTIZADOR) {
+  if (ev.tipo === "reloj") { relojN++; /* revisión periódica: código del Cotizador, sin modelo */ revisionPeriodica(ev.horas ?? 24); return { ok: true, case_id: store.casoActual }; }
   store.procesados.add(ev.id);
 
   let ctx: Ctx = {};
@@ -105,7 +107,7 @@ async function procesarEventoInterno(ev: EventoEntrada, modo: Modo) {
     let caso = resolverCasoDeCorreo(correo);
     if (!caso) { caso = store.nextId("cot"); store.correoACaso.set(correo.id, caso); }
     ctx = { caso };
-    store.paso({ caso_id: caso, tipo: "detectado", titulo: `Correo: ${String(correo.asunto).replace(/\{\{[A-Z_]+\}\}/g, caso)}`, detalle: `De ${correo.de}`, data: { email_id: correo.id, from: correo.de, body: correo.cuerpo } });
+    store.paso({ caso_id: caso, tipo: "detectado", titulo: `Correo: ${String(correo.asunto).replace(/\{\{[A-Z_]+\}\}/g, caso)}`, detalle: `De ${correo.de} · lo toma el ${agente.nombre}`, data: { email_id: correo.id, from: correo.de, body: correo.cuerpo, agente: agente.id } });
     const cot = store.cotizaciones.get(caso);
     prompt = `Evento: correo entrante.\n${JSON.stringify({ id: correo.id, de: correo.de, recibido: correo.recibido, asunto: correo.asunto, cuerpo: correo.cuerpo }, null, 2)}\n\n` +
       (cot ? `Cotización existente de este hilo (${cot.id}): estatus ${cot.estatus}, faltantes ${JSON.stringify(cot.faltantes)}, banderas ${JSON.stringify(cot.banderas)}.` : `Es un correo nuevo. Usa cotizacion_id = ${caso} cuando las herramientas lo pidan después de registrar.`);
@@ -115,7 +117,7 @@ async function procesarEventoInterno(ev: EventoEntrada, modo: Modo) {
     const emb = resolverEmbarque(t.embarque);
     if (!emb || !store.embarques.has(emb)) throw new Error(`El embarque de ${ev.id} aún no existe (abre el embarque primero)`);
     ctx = { emb };
-    store.paso({ caso_id: emb, tipo: "detectado", titulo: `Tracking: ${t.tipo}`, detalle: `Evento ${t.id} de ${t.fuente}`, data: sinPistas(t) });
+    store.paso({ caso_id: emb, tipo: "detectado", titulo: `Tracking: ${t.tipo}`, detalle: `Evento ${t.id} de ${t.fuente} · lo toma el ${agente.nombre}`, data: { ...sinPistas(t), agente: agente.id } });
     prompt = `Evento: tracking.\n${JSON.stringify({ evento_id: t.id, tipo: t.tipo, fuente: t.fuente, dato: t.dato, embarque_id: emb }, null, 2)}\n\nEmbarque: ${JSON.stringify(store.embarques.get(emb))}`;
   }
 
@@ -123,15 +125,23 @@ async function procesarEventoInterno(ev: EventoEntrada, modo: Modo) {
   if (modo === "replay") {
     const pasos = GUION[clave];
     if (!pasos) throw new Error(`No hay guion para ${clave}`);
-    for (const p of pasos) llamadas.push({ tool: p.tool, r: ejecutarTool(p.tool, p.input(ctx)) });
+    for (const p of pasos) llamadas.push({ tool: p.tool, r: ejecutarTool(p.tool, p.input(ctx), agente.id) });
   } else {
-    resumen = await correrClaude(prompt, ctx, llamadas);
+    resumen = await correrClaude(prompt, ctx, llamadas, agente);
   }
   redDeSeguridad(ev, ctx, llamadas);
   // Señal de cierre: el front sabe que el agente terminó este caso (isClosing busca "Resumen del agente").
-  store.paso({ caso_id: ctx.caso ?? ctx.emb ?? "GLOBAL", tipo: "decidio", titulo: "Resumen del agente", detalle: resumen || resumenAutomatico(ctx), data: { cierre: true, modo } });
+  store.paso({ caso_id: ctx.caso ?? ctx.emb ?? "GLOBAL", tipo: "decidio", titulo: "Resumen del agente", detalle: resumen || resumenAutomatico(ctx), data: { cierre: true, modo, agente: agente.id } });
   store.emitirEstado();
   return { ok: true, modo, case_id: store.casoActual, ref_id: ctx.caso ?? ctx.emb, llamadas: llamadas.map((l) => ({ tool: l.tool, ok: l.r.ok, regla: l.r.veredicto?.regla })) };
+}
+
+/** Deja el resumen del modelo en una frase limpia: sin razonamiento, markdown ni texto para el cliente. */
+export function limpiarResumen(texto: string): string {
+  const t = texto.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim();
+  if (!t || /equipo racing cargo|estimad[oa]|por favor/i.test(t.slice(0, 80))) return "";   // escribió al cliente: usamos el resumen automático
+  const frase = t.match(/^.*?[.!?](\s|$)/)?.[0] ?? t;
+  return frase.length > 220 ? frase.slice(0, 217) + "…" : frase.trim();
 }
 
 /** Resumen de una línea del estado en que quedó el caso (cuando el modelo no escribe uno). */
@@ -151,22 +161,31 @@ function resumenAutomatico(ctx: Ctx): string {
   return "Terminé.";
 }
 
-async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; r: ToolResult }[]): Promise<string> {
+async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; r: ToolResult }[], agente: Subagente): Promise<string> {
   client ??= crearCliente();
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
+  // Cada subagente solo ve sus herramientas y su propio prompt.
+  const tools = TOOL_DEFS.filter((t) => agente.herramientas.includes(t.name));
+  // qwen3 acepta /no_think para responder sin razonamiento largo.
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: esLocal() && /qwen/i.test(MODEL) ? `${prompt}\n\n/no_think` : prompt }];
   for (let turno = 0; turno < MAX_TURNOS; turno++) {
-    const resp = await client.messages.create({ model: MODEL, max_tokens: 2048, system: SYSTEM_PROMPT, tools: TOOL_DEFS, messages });
+    const resp = await client.messages.create({
+      model: MODEL, max_tokens: 2048, system: agente.prompt, tools, messages,
+    });
+    // Algunos servidores compatibles devuelven content null en respuestas vacías.
+    resp.content ??= [];
     messages.push({ role: "assistant", content: resp.content });
     const usos = resp.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     if (!usos.length || resp.stop_reason !== "tool_use") {
-      return resp.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(" ").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+      return limpiarResumen(resp.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(" "));
     }
     const resultados: Anthropic.ToolResultBlockParam[] = usos.map((u) => {
-      const r = ejecutarTool(u.name, u.input);
+      const r = ejecutarTool(u.name, u.input, agente.id);
       llamadas.push({ tool: u.name, r });
       return { type: "tool_result", tool_use_id: u.id, content: JSON.stringify(r), is_error: !r.ok };
     });
     messages.push({ role: "user", content: resultados });
+    // Si una herramienta dejó el evento resuelto, no gastamos otra vuelta del modelo solo para el resumen.
+    if (llamadas.slice(-usos.length).some((l) => l.r.ok && l.r.fin)) return "";
   }
   store.paso({ caso_id: ctx.caso ?? ctx.emb ?? "GLOBAL", tipo: "error", titulo: "Límite de pasos alcanzado", detalle: `El agente usó ${MAX_TURNOS} turnos; la red de seguridad revisa el caso.` });
   return "";

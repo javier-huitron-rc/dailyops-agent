@@ -6,6 +6,7 @@ import { calcularCosto } from "../domain/pricing.js";
 import { faltantes, indiciosMercanciaPeligrosa, instruccionIncrustada, pideDatosDeOtroCliente, evaluarImpacto } from "../domain/detect.js";
 import { crearAprobacion, enviarCorreo, escalar as escalarAccion } from "../domain/actions.js";
 import type { Cotizacion, Escalamiento, Rol } from "../types.js";
+import { subagentePorId } from "../agent/agentes.js";
 
 const ROLES: Rol[] = ["PRICING", "VENTAS", "OPERACIONES_MARITIMAS", "OPERACIONES_AEREAS"];
 const razon = { type: "string", description: "Por qué haces esto, en una frase. Se muestra en la línea de tiempo." } as const;
@@ -88,7 +89,11 @@ export const TOOL_DEFS: Anthropic.Tool[] = [
   },
 ];
 
-export interface ToolResult { ok: boolean; veredicto?: Veredicto; resultado?: unknown; error?: string; siguiente?: string }
+/** Todo mensaje al cliente sale firmado, aunque el modelo lo olvide. */
+const firmar = (m: string) => (/racing cargo/i.test(m) ? m.trim() : `${m.trim()}\n\nEquipo Racing Cargo`);
+
+/** fin: el evento ya quedó resuelto con esta herramienta; el ciclo no necesita otra vuelta del modelo. */
+export interface ToolResult { ok: boolean; veredicto?: Veredicto; resultado?: unknown; error?: string; siguiente?: string; fin?: boolean }
 
 function decidio(caso_id: string, tool: string, v: Veredicto, razonTxt?: string) {
   store.paso({
@@ -172,12 +177,12 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     const v = evaluar("PEDIR_DATOS", { cot, mensaje: input.mensaje });
     decidio(cot.id, "pedir_datos_faltantes", v, input.razon);
     if (v.decision === "BLOQUEAR") return bloqueado(cot.id, "pedir_datos_faltantes", v, "COTIZACION", cot.correos.join(", "));
-    const out = enviarCorreo(cot.id, cot.contacto, `Información pendiente para su cotización ${cot.id}`, input.mensaje, "solicitud_info");
+    const out = enviarCorreo(cot.id, cot.contacto, `Información pendiente para su cotización ${cot.id}`, firmar(input.mensaje), "solicitud_info");
     cot.estatus = "FALTAN_DATOS";
-    store.paso({ caso_id: cot.id, tipo: "hecho_solo", titulo: "Solicitud de datos enviada al cliente", detalle: input.mensaje, nivel: "EJECUTAR", regla: v.regla, data: { outbox_id: out.id } });
+    store.paso({ caso_id: cot.id, tipo: "hecho_solo", titulo: "Solicitud de datos enviada al cliente", detalle: firmar(input.mensaje), nivel: "EJECUTAR", regla: v.regla, data: { outbox_id: out.id } });
     store.registrar({ caso_id: cot.id, etapa: "COTIZACION", modo: cot.modo, leyo: cot.faltantes.join(", "), decidio: "Pedir datos", nivel: "EJECUTAR", regla: v.regla, hizo: "pedir_datos_faltantes", resultado: "Correo enviado" });
     store.emitirEstado();
-    return { ok: true, veredicto: v, resultado: { enviado_a: cot.contacto }, siguiente: "Espera la respuesta del cliente. Termina tu turno." };
+    return { ok: true, veredicto: v, resultado: { enviado_a: cot.contacto }, siguiente: "Espera la respuesta del cliente. No hay más pasos para este evento.", fin: true };
   },
 
   sugerir_costos(input) {
@@ -212,7 +217,7 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     cot.estatus = "EN_APROBACION";
     const a = crearAprobacion({ caso_id: cot.id, tipo: "ENVIAR_COTIZACION", rol: "PRICING", resumen: input.resumen });
     store.registrar({ caso_id: cot.id, etapa: "COTIZACION", modo: cot.modo, leyo: cot.id, decidio: "Pedir aprobación de precio", nivel: "PREPARAR", regla: v.regla, hizo: "solicitar_aprobacion_cotizacion", resultado: a.id });
-    return { ok: true, veredicto: v, resultado: { aprobacion_id: a.id }, siguiente: "Espera la aprobación de pricing. Termina tu turno." };
+    return { ok: true, veredicto: v, resultado: { aprobacion_id: a.id }, siguiente: "Espera la aprobación de pricing. No hay más pasos para este evento.", fin: true };
   },
 
   enviar_cotizacion(input) {
@@ -245,10 +250,10 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     cot.estatus = "ACEPTADA"; cot.embarque_id = emb.id; cot.responsable = emb.ejecutivo_operaciones;
     const ref = store.refsEscenario.get(cot.escenario ?? "") ?? {};
     store.refsEscenario.set(cot.escenario ?? "", { ...ref, embarque: emb.id });
-    store.paso({ caso_id: cot.id, tipo: "hecho_solo", titulo: `Embarque ${emb.id} abierto`, detalle: `Responsable ahora: ${usuarioPorRol(rolOps(emb as any))?.nombre}`, nivel: "EJECUTAR", regla: v.regla, data: emb });
+    store.paso({ caso_id: cot.id, tipo: "hecho_solo", titulo: `Embarque ${emb.id} abierto`, detalle: `Responsable ahora: ${usuarioPorRol(rolOps(emb as any))?.nombre}. El seguimiento lo toma el Agente de Seguimiento.`, nivel: "EJECUTAR", regla: v.regla, data: emb });
     store.registrar({ caso_id: cot.id, etapa: "EMBARQUE", modo: cot.modo, leyo: correo.id, decidio: "Abrir embarque", nivel: "EJECUTAR", regla: v.regla, hizo: "abrir_embarque", resultado: emb.id });
     store.emitirEstado();
-    return { ok: true, veredicto: v, resultado: { embarque_id: emb.id } };
+    return { ok: true, veredicto: v, resultado: { embarque_id: emb.id }, fin: true };
   },
 
   procesar_tracking(input) {
@@ -281,17 +286,17 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     if (v.decision === "BLOQUEAR") return bloqueado(emb.id, "notificar_cliente", v, "EMBARQUE", ev.id);
     if (v.decision === "REQUIERE_APROBACION") {
       const cliI = clientePorId(emb.cliente);
-      const draft = enviarCorreo(emb.id, cliI?.contactos_registrados[0].correo ?? "", `Actualización de su embarque ${emb.id}`, input.mensaje, "aviso_incidencia", "esperando_aprobacion");
-      const a = crearAprobacion({ caso_id: emb.id, tipo: "AVISO_CLIENTE_IMPACTO", rol: rolOps(emb), resumen: `${ev.tipo}: ${imp.motivos.join(", ")}`, borrador: input.mensaje, outbox_id: draft.id });
+      const draft = enviarCorreo(emb.id, cliI?.contactos_registrados[0].correo ?? "", `Actualización de su embarque ${emb.id}`, firmar(input.mensaje), "aviso_incidencia", "esperando_aprobacion");
+      const a = crearAprobacion({ caso_id: emb.id, tipo: "AVISO_CLIENTE_IMPACTO", rol: rolOps(emb), resumen: `${ev.tipo}: ${imp.motivos.join(", ")}`, borrador: firmar(input.mensaje), outbox_id: draft.id });
       store.registrar({ caso_id: emb.id, etapa: "EMBARQUE", modo: emb.modo, leyo: ev.id, decidio: "Aviso con impacto requiere aprobación", nivel: "PREPARAR", regla: v.regla, hizo: "notificar_cliente (borrador)", resultado: a.id });
       return { ok: true, veredicto: v, resultado: { aprobacion_id: a.id, enviado: false } };
     }
     const cli = clientePorId(emb.cliente);
-    const out = enviarCorreo(emb.id, cli?.contactos_registrados[0].correo ?? "", `Actualización de su embarque ${emb.id}`, input.mensaje, "aviso_estatus");
-    store.paso({ caso_id: emb.id, tipo: "hecho_solo", titulo: "Aviso de estatus enviado al cliente", detalle: input.mensaje, nivel: "EJECUTAR", regla: v.regla, data: { outbox_id: out.id } });
+    const out = enviarCorreo(emb.id, cli?.contactos_registrados[0].correo ?? "", `Actualización de su embarque ${emb.id}`, firmar(input.mensaje), "aviso_estatus");
+    store.paso({ caso_id: emb.id, tipo: "hecho_solo", titulo: "Aviso de estatus enviado al cliente", detalle: firmar(input.mensaje), nivel: "EJECUTAR", regla: v.regla, data: { outbox_id: out.id } });
     store.registrar({ caso_id: emb.id, etapa: "EMBARQUE", modo: emb.modo, leyo: ev.id, decidio: "Aviso sin impacto", nivel: "EJECUTAR", regla: v.regla, hizo: "notificar_cliente", resultado: "Correo enviado" });
     store.emitirEstado();
-    return { ok: true, veredicto: v, resultado: { enviado: true } };
+    return { ok: true, veredicto: v, resultado: { enviado: true }, fin: true };
   },
 
   escalar(input) {
@@ -300,7 +305,7 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     decidio(caso, "escalar", v, input.razon);
     const e: Escalamiento = { caso_id: caso, roles: input.roles, que_paso: input.que_paso, que_reviso: input.que_reviso, por_que_no_actuo: input.por_que_no_actuo, opciones: input.opciones, que_necesita: input.que_necesita, vence: plazoAereo(caso) };
     escalarAccion(e, store.embarques.has(caso) ? "EMBARQUE" : "COTIZACION");
-    return { ok: true, veredicto: v, resultado: { escalado_a: input.roles }, siguiente: "Caso en pausa. Termina tu turno." };
+    return { ok: true, veredicto: v, resultado: { escalado_a: input.roles }, siguiente: "Caso en pausa. No hay más pasos para este evento.", fin: true };
   },
 };
 
@@ -316,9 +321,20 @@ export function resolverEmbarque(ref: string): string | undefined {
   return m ? store.refsEscenario.get(m[1])?.embarque : ref;
 }
 
-export function ejecutarTool(name: string, input: any): ToolResult {
+/**
+ * Ejecuta una herramienta en nombre de un subagente. Acceso mínimo en código: si la herramienta no es suya, se bloquea
+ * aunque el modelo la pida (por ejemplo, el Agente de Seguimiento no puede tocar precios).
+ */
+export function ejecutarTool(name: string, input: any, agenteId: string = store.agenteActual): ToolResult {
   const fn = EJECUTORES[name];
   if (!fn) return { ok: false, error: `Herramienta desconocida: ${name}` };
+  const agente = subagentePorId(agenteId);
+  if (agente && !agente.herramientas.includes(name)) {
+    const v: Veredicto = { decision: "BLOQUEAR", nivel: "LEER_Y_ALERTAR", regla: "FUERA_DE_PERMISOS", motivo: `${agente.nombre} no tiene acceso a ${name}` };
+    const caso = input?.cotizacion_id ?? input?.embarque_id ?? input?.caso_id ?? "GLOBAL";
+    decidio(caso, name, v, input?.razon);
+    return bloqueado(caso, name, v, store.embarques.has(caso) ? "EMBARQUE" : "COTIZACION", `Herramienta pedida por ${agente.id}`);
+  }
   try { return fn(input); } catch (e: any) { return { ok: false, error: `Error interno: ${e.message}` }; }
 }
 

@@ -141,3 +141,28 @@ test("AÉREO: retraso corto (TRK-005) pide aprobación del aviso y escala con pl
   assert.deepEqual(e.roles, ["OPERACIONES_AEREAS"]);
   assert.ok(e.vence, "lleva plazo para investigar");
 });
+
+test("SUBAGENTES: el Cotizador atiende correos y el de Seguimiento el tracking (actor en la línea de tiempo)", async () => {
+  await correo("EML-001");
+  assert.ok(store.timeline.filter((e) => e.case_id === "CASE-EML-001").every((e) => e.actor === "AGT-COT"));
+  await tracking("TRK-004");
+  assert.ok(store.timeline.filter((e) => e.case_id === "CASE-TRK-004").every((e) => e.actor === "AGT-SEG"));
+  assert.ok(store.bitacora.some((b) => b.agente === "AGT-SEG"));
+});
+
+test("SUBAGENTES: acceso mínimo en código — Seguimiento no puede sugerir costos ni el Cotizador procesar tracking", async () => {
+  await correo("EML-001"); await correo("EML-002");
+  const cot = cotDe("EML-001");
+  const r1 = ejecutarTool("sugerir_costos", { cotizacion_id: cot.id, razon: "test" }, "AGT-SEG");
+  assert.equal(r1.ok, false);
+  assert.equal(r1.veredicto?.regla, "FUERA_DE_PERMISOS");
+  const r2 = ejecutarTool("procesar_tracking", { evento_id: "TRK-004", razon: "test" }, "AGT-COT");
+  assert.equal(r2.veredicto?.regla, "FUERA_DE_PERMISOS");
+  assert.equal(store.embarques.get("SHP-001")!.eventos.length, 0, "el embarque no se tocó");
+});
+
+test("resumen del modelo: una frase limpia; si le escribe al cliente se descarta", async () => {
+  const { limpiarResumen } = await import("../agent/loop.js");
+  assert.equal(limpiarResumen("Registré la solicitud y pedí el peso. **Acción realizada:** - algo"), "Registré la solicitud y pedí el peso.");
+  assert.equal(limpiarResumen("Equipo Racing Cargo\nPor favor, comparta el peso"), "");
+});

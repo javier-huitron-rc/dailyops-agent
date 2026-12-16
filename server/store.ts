@@ -40,7 +40,9 @@ class Store {
   /** Caso del contrato que se está procesando ahora ("CASE-EML-001"). */
   casoActual = "CASE-SISTEMA";
   /** Caso que el agente está trabajando en este momento (null = libre) y cuántos esperan en cola. */
-  enCurso: { case_id: string; since: string } | null = null;
+  enCurso: { case_id: string; since: string; agent?: string } | null = null;
+  /** Subagente que está actuando (sale como actor en la línea de tiempo y en la bitácora). */
+  agenteActual = "AGT-COT";
   enCola = 0;
   correoACaso = new Map<string, string>();         // EML-001 -> COT-2026-2001
   refsEscenario = new Map<string, { cotizacion?: string; embarque?: string }>();
@@ -83,7 +85,7 @@ class Store {
   paso(p: PasoInterno): TimelineEvent {
     const ev: TimelineEvent = {
       id: this.nextId("paso"), ts: ahoraLocal(), case_id: this.casoActual, type: p.tipo, title: p.titulo,
-      detail: p.detalle, actor: p.actor ?? "agente", ref_id: p.caso_id,
+      detail: p.detalle, actor: p.actor ?? this.agenteActual, ref_id: p.caso_id,
       data: p.nivel || p.regla || p.data !== undefined ? { nivel: p.nivel, regla: p.regla, ...(isObj(p.data) ? p.data : p.data !== undefined ? { valor: p.data } : {}) } : undefined,
     };
     this.timeline.push(ev);
@@ -92,7 +94,7 @@ class Store {
   }
 
   registrar(e: Omit<EntradaBitacora, "id" | "ts">): EntradaBitacora {
-    const full: EntradaBitacora = { id: this.nextId("log"), ts: this.ahora, ...e };
+    const full: EntradaBitacora = { id: this.nextId("log"), ts: this.ahora, agente: this.agenteActual, ...e };
     this.bitacora.push(full);
     bus.emit("bitacora", full);
     return full;

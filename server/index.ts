@@ -5,6 +5,7 @@ import { encolar, precargar, modoAgente, correrDemo, casoDe, crearCliente, prove
 import { resolverAprobacion } from "./domain/actions.js";
 import { resolverEmbarque } from "./tools/index.js";
 import { approvalDTO, inboxDTO, stateDTO } from "./api/dto.js";
+import { resumenSubagentes } from "./agent/agentes.js";
 
 const app = express();
 app.use(express.json());
@@ -29,6 +30,7 @@ app.get("/api/health", (_req, res) => {
     ok: true, mode: modoAgente(), provider: proveedor(), model: MODEL, hasKey: Boolean(process.env.ANTHROPIC_API_KEY),
     // extra: texto listo para el encabezado del front
     provider_label: modoAgente() !== "live" ? "Modo guion" : local ? `Con ${MODEL} (local)` : `Con Claude (${MODEL})`,
+    agents: resumenSubagentes(),   // extra: subagentes con su dueño y sus herramientas
   });
 });
 

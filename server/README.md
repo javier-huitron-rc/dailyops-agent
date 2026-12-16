@@ -19,8 +19,8 @@ npm run demo                # la demo completa en consola (replay); `npm run dem
 server/
   index.ts          API Express + SSE (rutas del contrato)
   api/dto.ts        traduce el modelo interno a los tipos del contrato
-  agent/loop.ts     ciclo: evento → Claude (o replay) → tools → red de seguridad
-  agent/prompt.ts   system prompt
+  agent/loop.ts     ciclo: evento → subagente (modelo o replay) → tools → red de seguridad
+  agent/agentes.ts  SUBAGENTES: Agente Cotizador (correos) y Agente de Seguimiento (tracking), con prompt, herramientas y dueño
   agent/guion.ts    modo replay: lo que haría el LLM en cada evento, escrito a mano
   tools/index.ts    herramientas que Claude puede usar (cada una pasa por el motor de reglas)
   rules/engine.ts   MOTOR DE REGLAS: EJECUTAR / REQUIERE_APROBACION / BLOQUEAR (código, no prompt)
@@ -44,6 +44,7 @@ data/               mock: clientes, tarifas, histórico (52), correos EML-001..0
 - Reglas aéreas (confirmadas con el equipo de aéreo): cualquier retraso aéreo se notifica al momento y escala a operaciones con 12 h para investigar (`escalations[].vence`); offload, split y cambio de destino siempre escalan; la cotización aérea vale hasta el día siguiente; comparables por ruta + rango de peso + servicio (STD/FLASH/NFO); factor volumétrico 6000 en carga y 5000 en paquetería; recargos sobre el peso cobrable.
 - `TimelineEvent.data` trae `nivel` (autonomía) y `regla` (qué regla aplicó) para mostrarlos en la tarjeta.
 - Campos extra (no rompen el contrato): `Quote.flags`, `Quote.shipment_id`, `Quote.air_service`, `Quote.air_shipment_type`, `suggested_costs.breakdown_usd` y `valid_until`, `TrackingEvent.available`, y en `/state`: `metrics`, `escalations`, `paused`, `sim_now`. SSE también manda `event: reset`.
+- **Subagentes:** el código enruta cada evento: correos → Agente Cotizador (`AGT-COT`, dueño Gerencia Comercial); tracking → Agente de Seguimiento (`AGT-SEG`, dueño Gerencia de Operaciones). Cada uno solo ve sus herramientas; si pide otra, el motor la bloquea con la regla `FUERA_DE_PERMISOS`. `TimelineEvent.actor` y la bitácora (`agente`) dicen cuál actuó; `/health` trae `agents` y `/state.running.agent` el que trabaja ahora.
 - **Cierre de caso:** al terminar cada evento el agente emite un `TimelineEvent` `decidio` con título `"Resumen del agente"` y `data.cierre: true` (en live y en replay). Es la señal de "terminé".
 - **Agente ocupado:** `/state` trae `running` (`{ case_id, since }` o `null`) y `queued` (eventos en cola, incluido el que corre). Llega por SSE en `event: state`.
 - **Encabezado:** `GET /api/health` trae `provider_label` listo para mostrar: "Modo guion", "Con qwen3:8b (local)" o "Con Claude (…)".
