@@ -1,0 +1,48 @@
+[
+  {
+    "id": "SHP-001",
+    "cotizacion": "COT-2026-0988",
+    "cliente": "CLI-002",
+    "ruta_id": "R04",
+    "modo": "MARITIMO",
+    "direccion": "IMPORTACION",
+    "origen": "NLRTM",
+    "destino": "MXVER",
+    "transportista": "NAV-04",
+    "modalidad": "FCL",
+    "contenedores": [
+      {
+        "tipo": "40",
+        "cantidad": 1,
+        "numero": "DEMU1234567"
+      }
+    ],
+    "bl": "ATLDEMO77810",
+    "etd": "2026-12-02",
+    "eta": "2026-12-21",
+    "fecha_entrega_requerida": "2026-12-23",
+    "dias_libres_destino": 7,
+    "estatus": "EN_TRANSITO",
+    "ejecutivo_operaciones": "U-OPM-01"
+  },
+  {
+    "id": "SHP-002",
+    "cotizacion": "COT-2026-0993",
+    "cliente": "CLI-001",
+    "ruta_id": "R11",
+    "modo": "AEREO",
+    "direccion": "EXPORTACION",
+    "origen": "MTY",
+    "destino": "IAH",
+    "transportista": "AER-01",
+    "awb": "901-55501234",
+    "bultos": 3,
+    "peso_cobrable_kg": 320,
+    "vuelo": "ACN 410",
+    "etd": "2026-12-17T07:30",
+    "eta": "2026-12-17T09:10",
+    "fecha_entrega_requerida": "2026-12-18",
+    "estatus": "RESERVADO",
+    "ejecutivo_operaciones": "U-OPA-01"
+  }
+]

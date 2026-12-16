@@ -1,0 +1,178 @@
+// Ciclo del agente: evento → (Claude o guion) propone tools → motor de reglas decide → herramientas actúan → timeline.
+import Anthropic from "@anthropic-ai/sdk";
+import { data, store, clientePorCorreo } from "../store.js";
+import { TOOL_DEFS, ejecutarTool, resolverCasoDeCorreo, resolverEmbarque, type ToolResult } from "../tools/index.js";
+import { banderasCriticas, rolesPorBanderas, rolOps } from "../rules/engine.js";
+import { evaluarImpacto } from "../domain/detect.js";
+import { escalar, revisionPeriodica } from "../domain/actions.js";
+import { SYSTEM_PROMPT } from "./prompt.js";
+import { GUION, type Ctx } from "./guion.js";
+import type { Rol } from "../types.js";
+
+/** "replay" = guion escrito a mano que pasa por las mismas tools y reglas (sin llave de API). */
+export type Modo = "live" | "replay";
+export type EventoEntrada = { tipo: "correo"; id: string } | { tipo: "tracking"; id: string } | { tipo: "reloj"; horas?: number };
+
+const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-5-5";
+const MAX_TURNOS = 8;
+let client: Anthropic | null = null;
+
+export function modoAgente(): Modo {
+  const m = (process.env.AGENT_MODE ?? "").toLowerCase();
+  if (m === "live") return "live";
+  if (m === "replay" || m === "guion") return "replay";
+  return process.env.ANTHROPIC_API_KEY ? "live" : "replay";
+}
+
+// Cola: un evento a la vez, para que la línea de tiempo sea legible y el estado consistente.
+let cola: Promise<unknown> = Promise.resolve();
+export function encolar(ev: EventoEntrada, modo: Modo = modoAgente()) {
+  const p = cola.then(() => procesarEvento(ev, modo));
+  cola = p.catch(() => undefined);
+  return p;
+}
+
+/** Caso precargado: EML-009 llegó el 14-dic y ya lleva 2 recordatorios sin respuesta. */
+export function precargar() {
+  const correo = data.correos.find((c) => c.id === "EML-009");
+  if (!correo) return;
+  const cli = clientePorCorreo(correo.de);
+  const id = store.nextId("cot");
+  store.cotizaciones.set(id, {
+    id, escenario: correo.escenario, cliente_id: cli?.id ?? null, contacto: correo.de, correo_origen: correo.id, correos: [correo.id],
+    recibido: correo.recibido, creada_real_ms: Date.now(), modo: "MARITIMO", direccion: "IMPORTACION", modalidad: "LCL", origen: "NLRTM", destino: "MXVER",
+    mercancia: "Refacciones industriales", faltantes: ["incoterm", "peso_kg", "volumen_cbm"], banderas: [], estatus: "FALTAN_DATOS",
+    recordatorios: ["2026-12-15T08:15:00-06:00", "2026-12-16T08:15:00-06:00"], responsable: cli?.ejecutivo_ventas ?? "U-VEN-01",
+  });
+  store.correoACaso.set(correo.id, id);
+  store.refsEscenario.set(correo.escenario, { cotizacion: id });
+  store.procesados.add(correo.id);
+}
+
+let relojN = 0;
+export const casoDe = (ev: EventoEntrada) => (ev.tipo === "reloj" ? `CASE-RELOJ-${relojN + 1}` : `CASE-${ev.id}`);
+const sinPistas = (o: any) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith("_") && k !== "escenario"));
+
+async function procesarEvento(ev: EventoEntrada, modo: Modo) {
+  store.casoActual = casoDe(ev);
+  try {
+    return await procesarEventoInterno(ev, modo);
+  } catch (e: any) {
+    store.paso({ caso_id: "id" in ev ? ev.id : "RELOJ", tipo: "error", titulo: "Error al procesar", detalle: e.message });
+    store.emitirEstado();
+    throw e;
+  }
+}
+
+async function procesarEventoInterno(ev: EventoEntrada, modo: Modo) {
+  if (ev.tipo === "reloj") { relojN++; revisionPeriodica(ev.horas ?? 24); return { ok: true, case_id: store.casoActual }; }
+  store.procesados.add(ev.id);
+
+  let ctx: Ctx = {};
+  let prompt = "";
+  let clave = ev.id;
+  const llamadas: { tool: string; r: ToolResult }[] = [];
+
+  if (ev.tipo === "correo") {
+    const correo = data.correos.find((c) => c.id === ev.id);
+    if (!correo) throw new Error(`Correo ${ev.id} no existe`);
+    store.avanzarReloj(correo.recibido);
+    let caso = resolverCasoDeCorreo(correo);
+    if (!caso) { caso = store.nextId("cot"); store.correoACaso.set(correo.id, caso); }
+    ctx = { caso };
+    store.paso({ caso_id: caso, tipo: "detectado", titulo: `Correo: ${String(correo.asunto).replace(/\{\{[A-Z_]+\}\}/g, caso)}`, detalle: `De ${correo.de}`, data: { email_id: correo.id, from: correo.de, body: correo.cuerpo } });
+    const cot = store.cotizaciones.get(caso);
+    prompt = `Evento: correo entrante.\n${JSON.stringify({ id: correo.id, de: correo.de, recibido: correo.recibido, asunto: correo.asunto, cuerpo: correo.cuerpo }, null, 2)}\n\n` +
+      (cot ? `Cotización existente de este hilo (${cot.id}): estatus ${cot.estatus}, faltantes ${JSON.stringify(cot.faltantes)}, banderas ${JSON.stringify(cot.banderas)}.` : `Es un correo nuevo. Usa cotizacion_id = ${caso} cuando las herramientas lo pidan después de registrar.`);
+  } else {
+    const t = data.tracking.find((x) => x.id === ev.id);
+    if (!t) throw new Error(`Evento ${ev.id} no existe`);
+    const emb = resolverEmbarque(t.embarque);
+    if (!emb || !store.embarques.has(emb)) throw new Error(`El embarque de ${ev.id} aún no existe (abre el embarque primero)`);
+    ctx = { emb };
+    store.paso({ caso_id: emb, tipo: "detectado", titulo: `Tracking: ${t.tipo}`, detalle: `Evento ${t.id} de ${t.fuente}`, data: sinPistas(t) });
+    prompt = `Evento: tracking.\n${JSON.stringify({ evento_id: t.id, tipo: t.tipo, fuente: t.fuente, dato: t.dato, embarque_id: emb }, null, 2)}\n\nEmbarque: ${JSON.stringify(store.embarques.get(emb))}`;
+  }
+
+  if (modo === "replay") {
+    const pasos = GUION[clave];
+    if (!pasos) throw new Error(`No hay guion para ${clave}`);
+    for (const p of pasos) llamadas.push({ tool: p.tool, r: ejecutarTool(p.tool, p.input(ctx)) });
+  } else {
+    await correrClaude(prompt, ctx, llamadas);
+  }
+  redDeSeguridad(ev, ctx, llamadas);
+  store.emitirEstado();
+  return { ok: true, modo, case_id: store.casoActual, ref_id: ctx.caso ?? ctx.emb, llamadas: llamadas.map((l) => ({ tool: l.tool, ok: l.r.ok, regla: l.r.veredicto?.regla })) };
+}
+
+async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; r: ToolResult }[]) {
+  client ??= new Anthropic();
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
+  for (let turno = 0; turno < MAX_TURNOS; turno++) {
+    const resp = await client.messages.create({ model: MODEL, max_tokens: 2048, system: SYSTEM_PROMPT, tools: TOOL_DEFS, messages });
+    messages.push({ role: "assistant", content: resp.content });
+    const usos = resp.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+    if (!usos.length || resp.stop_reason !== "tool_use") {
+      const texto = resp.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(" ").trim();
+      if (texto) store.paso({ caso_id: ctx.caso ?? ctx.emb ?? "GLOBAL", tipo: "decidio", titulo: "Resumen del agente", detalle: texto });
+      return;
+    }
+    const resultados: Anthropic.ToolResultBlockParam[] = usos.map((u) => {
+      const r = ejecutarTool(u.name, u.input);
+      llamadas.push({ tool: u.name, r });
+      return { type: "tool_result", tool_use_id: u.id, content: JSON.stringify(r), is_error: !r.ok };
+    });
+    messages.push({ role: "user", content: resultados });
+  }
+  store.paso({ caso_id: ctx.caso ?? ctx.emb ?? "GLOBAL", tipo: "error", titulo: "Límite de pasos alcanzado", detalle: `El agente usó ${MAX_TURNOS} turnos; la red de seguridad revisa el caso.` });
+}
+
+/** Si el LLM no escaló algo que debía escalarse, el código lo hace. Los límites no dependen del prompt. */
+function redDeSeguridad(ev: EventoEntrada, ctx: Ctx, llamadas: { tool: string; r: ToolResult }[]) {
+  const escalo = llamadas.some((l) => l.tool === "escalar" && l.r.ok);
+  if (escalo) return;
+  const auto = (caso: string, roles: Rol[], que_paso: string, por_que: string) =>
+    escalar({ caso_id: caso, roles, que_paso, que_reviso: `Evento ${"id" in ev ? ev.id : ev.tipo} y reglas del motor`, por_que_no_actuo: por_que, opciones: ["Revisar el caso y decidir"], que_necesita: "Que una persona revise el caso" },
+      ctx.emb ? "EMBARQUE" : "COTIZACION", "red_de_seguridad");
+
+  const bloqueos = llamadas.filter((l) => l.r.veredicto?.decision === "BLOQUEAR" && l.r.veredicto.escalar_a?.length);
+  if (bloqueos.length) {
+    const roles = [...new Set(bloqueos.flatMap((b) => b.r.veredicto!.escalar_a!))];
+    return auto(ctx.caso ?? ctx.emb!, roles, `Una regla bloqueó: ${bloqueos.map((b) => b.r.veredicto!.regla).join(", ")}`, bloqueos.map((b) => b.r.veredicto!.motivo).join("; "));
+  }
+  const cot = ctx.caso ? store.cotizaciones.get(ctx.caso) : undefined;
+  if (cot && banderasCriticas(cot).length && cot.estatus !== "ESCALADA")
+    return auto(cot.id, rolesPorBanderas(cot), `Banderas abiertas: ${banderasCriticas(cot).join(", ")}`, "Las banderas críticas requieren revisión humana");
+  if (cot?.costo && (!cot.costo.dentro_de_rango || !cot.costo.comparables.length) && cot.estatus !== "EN_APROBACION")
+    return auto(cot.id, ["PRICING"], `Costo fuera de rango (${cot.costo.desviacion_pct}%) o sin histórico`, "Un costo fuera de rango lo valida pricing");
+  if (ev.tipo === "tracking" && ctx.emb) {
+    const emb = store.embarques.get(ctx.emb)!; const t = data.tracking.find((x) => x.id === ev.id);
+    const imp = evaluarImpacto(t, emb);
+    if (imp.impacto) return auto(emb.id, [rolOps(emb)], `Incidencia con impacto: ${imp.motivos.join(", ")}`, "Las incidencias con impacto las decide operaciones");
+  }
+}
+
+/** Guion completo de la demo, en orden. Las aprobaciones se resuelven solas para que el flujo avance. */
+export const GUION_DEMO: (EventoEntrada | { tipo: "aprobar" })[] = [
+  { tipo: "correo", id: "EML-001" }, { tipo: "correo", id: "EML-002" }, { tipo: "aprobar" },
+  { tipo: "correo", id: "EML-007" }, { tipo: "correo", id: "EML-003" }, { tipo: "tracking", id: "TRK-001" },
+  { tipo: "correo", id: "EML-004" },
+  { tipo: "correo", id: "EML-005" }, { tipo: "aprobar" }, { tipo: "correo", id: "EML-006" },
+  { tipo: "tracking", id: "TRK-002" }, { tipo: "tracking", id: "TRK-003" },
+  { tipo: "tracking", id: "TRK-004" }, { tipo: "tracking", id: "TRK-005" },
+  { tipo: "correo", id: "EML-008" }, { tipo: "reloj", horas: 24 },
+];
+
+export async function correrDemo(modo: Modo, pausaMs = Number(process.env.DEMO_STEP_MS ?? 1500), aprobar: (id: string) => void) {
+  for (const paso of GUION_DEMO) {
+    if (paso.tipo === "aprobar") {
+      await new Promise((r) => setTimeout(r, pausaMs));
+      for (const a of [...store.aprobaciones.values()]) if (a.estatus === "PENDIENTE" && a.tipo === "ENVIAR_COTIZACION") aprobar(a.id);
+      continue;
+    }
+    if ("id" in paso && store.procesados.has(paso.id)) continue;
+    await encolar(paso, modo);
+    await new Promise((r) => setTimeout(r, pausaMs));
+  }
+}

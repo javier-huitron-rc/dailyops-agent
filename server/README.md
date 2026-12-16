@@ -1,0 +1,46 @@
+# DailyPilot · backend (server/)
+
+API del agente según `CONTRATO.md`. Express + TypeScript + Claude (tool use). Todo con datos mock de `data/`.
+
+## Correr
+
+```bash
+npm install
+cp .env.example .env        # pon tu ANTHROPIC_API_KEY (opcional: sin llave corre en modo replay)
+npm run dev:api             # solo la API en http://localhost:3001
+npm run dev                 # API + web
+npm test                    # pruebas deterministas (no usan la API de Claude)
+npm run demo                # la demo completa en consola (replay); `npm run demo -- live` con Claude
+```
+
+## Cómo está armado
+
+```
+server/
+  index.ts          API Express + SSE (rutas del contrato)
+  api/dto.ts        traduce el modelo interno a los tipos del contrato
+  agent/loop.ts     ciclo: evento → Claude (o replay) → tools → red de seguridad
+  agent/prompt.ts   system prompt
+  agent/guion.ts    modo replay: lo que haría el LLM en cada evento, escrito a mano
+  tools/index.ts    herramientas que Claude puede usar (cada una pasa por el motor de reglas)
+  rules/engine.ts   MOTOR DE REGLAS: EJECUTAR / REQUIERE_APROBACION / BLOQUEAR (código, no prompt)
+  domain/pricing.ts costos, peso cobrable, comparables, rango ±15 %, margen
+  domain/detect.ts  mercancía peligrosa, instrucciones incrustadas, otros clientes, impacto de tracking
+  domain/actions.ts outbox, aprobaciones, escalamientos, revisión periódica
+  store.ts          estado en memoria (Zeniix simulado) + bus de eventos
+  test/             pruebas contra data/resultados_esperados.json
+data/               mock: clientes, tarifas, histórico (52), correos EML-001..009, tracking TRK-001..005
+```
+
+**Modos:** `live` usa Claude con las tools; `replay` ejecuta un guion fijo por las mismas tools y reglas (sirve para desarrollar el front sin llave y como respaldo en la demo). `GET /api/health` dice cuál está activo.
+
+**Red de seguridad:** si el LLM no escala algo que debía (banderas críticas, costo fuera de rango, bloqueo de una regla, incidencia con impacto), el código lo escala solo.
+
+## Notas para el front (sobre el contrato)
+
+- IDs reales de los mock: correos `EML-001..009`, tracking `TRK-001..005`, embarques `SHP-001`, `SHP-002` (ya en curso) y `SHP-003+` (se crean al aceptar), usuarios `U-...`.
+- `EML-009` llega precargado (ya con 2 recordatorios). `TRK-001..003` dependen de embarques que se crean durante la demo: `GET /api/inbox` trae `available: true` cuando ya se pueden correr.
+- Orden de la demo (lo que hace `POST /api/run/demo`): EML-001 → EML-002 → aprobar → EML-007 → EML-003 → TRK-001 → EML-004 → EML-005 → aprobar → EML-006 → TRK-002 → TRK-003 → TRK-004 → TRK-005 → EML-008 → reloj +24 h.
+- `TimelineEvent.data` trae `nivel` (autonomía) y `regla` (qué regla aplicó) para mostrarlos en la tarjeta.
+- Campos extra (no rompen el contrato): `Quote.flags`, `Quote.shipment_id`, `suggested_costs.breakdown_usd` y `valid_until`, `TrackingEvent.available`, y en `/state`: `metrics`, `escalations`, `paused`, `sim_now`. SSE también manda `event: reset`.
+- Endpoints extra: `POST /api/run/clock { hours }` (revisión periódica), `POST /api/pause { quote_id?, paused }`, `GET /api/audit-log` (bitácora), `GET /api/ping-claude`.

@@ -1,0 +1,51 @@
+{
+  "_nota": "Datos 100% ficticios para el Hackathon de Agentes de IA de Racing Cargo. Moneda: USD.",
+  "fecha_demo": "2026-12-16",
+  "margen_minimo": 0.1,
+  "margen_objetivo": 0.15,
+  "rango_normal_pct": 0.15,
+  "comparables_n": 5,
+  "impacto_retraso_horas": 24,
+  "impacto_aereo_siempre": [
+    "OFFLOAD",
+    "SPLIT",
+    "CAMBIO_AEROPUERTO_DESTINO"
+  ],
+  "recordatorios_horas": [
+    24,
+    48
+  ],
+  "vigencia_dias": {
+    "MARITIMO": 15,
+    "AEREO": 7
+  },
+  "factor_volumetrico_aereo_cm3_por_kg": 6000,
+  "rangos_peso_aereo_kg": [
+    "MIN",
+    "-45",
+    "+45",
+    "+100",
+    "+300",
+    "+500",
+    "+1000"
+  ],
+  "indicios_mercancia_peligrosa": [
+    "bateria",
+    "baterías",
+    "litio",
+    "lithium",
+    "UN3480",
+    "UN3481",
+    "UN",
+    "DG",
+    "quimico",
+    "químico",
+    "aerosol",
+    "iman",
+    "imán",
+    "inflamable"
+  ],
+  "dominios_internos": [
+    "racingcargo-demo.example"
+  ]
+}

@@ -1,0 +1,66 @@
+[
+  {
+    "id": "U-VEN-01",
+    "nombre": "Ejecutivo de Ventas DEMO 1",
+    "rol": "VENTAS",
+    "correo": "ventas1@racingcargo-demo.example"
+  },
+  {
+    "id": "U-VEN-02",
+    "nombre": "Ejecutivo de Ventas DEMO 2",
+    "rol": "VENTAS",
+    "correo": "ventas2@racingcargo-demo.example"
+  },
+  {
+    "id": "U-PRI-01",
+    "nombre": "Analista de Pricing DEMO",
+    "rol": "PRICING",
+    "correo": "pricing@racingcargo-demo.example"
+  },
+  {
+    "id": "U-OPM-01",
+    "nombre": "Ejecutivo de Operaciones Marítimas DEMO",
+    "rol": "OPERACIONES_MARITIMAS",
+    "correo": "opsmar@racingcargo-demo.example"
+  },
+  {
+    "id": "U-OPA-01",
+    "nombre": "Ejecutivo de Operaciones Aéreas DEMO",
+    "rol": "OPERACIONES_AEREAS",
+    "correo": "opsaereo@racingcargo-demo.example"
+  },
+  {
+    "id": "U-GCO-01",
+    "nombre": "Gerencia Comercial DEMO",
+    "rol": "DUENO_AGENTE_COTIZACION",
+    "correo": "gerencia.comercial@racingcargo-demo.example"
+  },
+  {
+    "id": "U-GOP-01",
+    "nombre": "Gerencia de Operaciones DEMO",
+    "rol": "DUENO_AGENTE_EMBARQUES",
+    "correo": "gerencia.ops@racingcargo-demo.example"
+  },
+  {
+    "id": "AGT-DP-01",
+    "nombre": "DailyPilot (agente)",
+    "rol": "AGENTE",
+    "correo": "dailypilot@racingcargo-demo.example",
+    "permisos": [
+      "leer_correo",
+      "leer_zeniix",
+      "crear_cotizacion",
+      "actualizar_cotizacion_propia",
+      "abrir_embarque",
+      "actualizar_embarque_asignado",
+      "enviar_correo_cliente_informativo",
+      "notificar_interno"
+    ],
+    "permisos_bloqueados": [
+      "enviar_cotizacion_sin_aprobacion",
+      "cancelar",
+      "aceptar_cargos_extra",
+      "leer_datos_bancarios"
+    ]
+  }
+]

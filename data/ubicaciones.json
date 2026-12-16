@@ -1,0 +1,92 @@
+[
+  {
+    "codigo": "CNSHA",
+    "nombre": "Shanghái",
+    "pais": "CN",
+    "tipo": "PUERTO"
+  },
+  {
+    "codigo": "CNNGB",
+    "nombre": "Ningbo",
+    "pais": "CN",
+    "tipo": "PUERTO"
+  },
+  {
+    "codigo": "KRPUS",
+    "nombre": "Busan",
+    "pais": "KR",
+    "tipo": "PUERTO"
+  },
+  {
+    "codigo": "NLRTM",
+    "nombre": "Rotterdam",
+    "pais": "NL",
+    "tipo": "PUERTO"
+  },
+  {
+    "codigo": "MXZLO",
+    "nombre": "Manzanillo",
+    "pais": "MX",
+    "tipo": "PUERTO"
+  },
+  {
+    "codigo": "MXLZC",
+    "nombre": "Lázaro Cárdenas",
+    "pais": "MX",
+    "tipo": "PUERTO"
+  },
+  {
+    "codigo": "MXVER",
+    "nombre": "Veracruz",
+    "pais": "MX",
+    "tipo": "PUERTO"
+  },
+  {
+    "codigo": "MXATM",
+    "nombre": "Altamira",
+    "pais": "MX",
+    "tipo": "PUERTO"
+  },
+  {
+    "codigo": "USHOU",
+    "nombre": "Houston",
+    "pais": "US",
+    "tipo": "PUERTO"
+  },
+  {
+    "codigo": "PVG",
+    "nombre": "Shanghái Pudong",
+    "pais": "CN",
+    "tipo": "AEROPUERTO"
+  },
+  {
+    "codigo": "FRA",
+    "nombre": "Fráncfort",
+    "pais": "DE",
+    "tipo": "AEROPUERTO"
+  },
+  {
+    "codigo": "MEX",
+    "nombre": "Ciudad de México",
+    "pais": "MX",
+    "tipo": "AEROPUERTO"
+  },
+  {
+    "codigo": "MTY",
+    "nombre": "Monterrey",
+    "pais": "MX",
+    "tipo": "AEROPUERTO"
+  },
+  {
+    "codigo": "IAH",
+    "nombre": "Houston",
+    "pais": "US",
+    "tipo": "AEROPUERTO"
+  },
+  {
+    "codigo": "LAX",
+    "nombre": "Los Ángeles",
+    "pais": "US",
+    "tipo": "AEROPUERTO"
+  }
+]

@@ -11,7 +11,10 @@
     "dev:api": "tsx watch --env-file-if-exists=.env server/index.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build": "tsc -p server/tsconfig.json && tsc -p web/tsconfig.json && vite build --config web/vite.config.ts",
-    "start": "node --env-file-if-exists=.env server-dist/index.js"
+    "start": "node --env-file-if-exists=.env server-dist/index.js",
+    "test": "node --import tsx --test server/test/*.test.ts",
+    "demo": "tsx --env-file-if-exists=.env server/cli-demo.ts",
+    "typecheck:api": "tsc -p server/tsconfig.json --noEmit"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
