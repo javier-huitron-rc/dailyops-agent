@@ -149,7 +149,7 @@ export default function App() {
           {tab === "bitacora" && <AuditLog items={audit} />}
           {tab === "correos" && <Outbox items={state?.outbox ?? []} />}
         </main>
-        <Decisions state={state} onDecide={decide} onOpen={openCase} />
+        <Decisions state={state} inbox={inbox} timeline={timeline} onDecide={decide} onOpen={openCase} />
       </div>
 
       {notice && (
