@@ -64,6 +64,14 @@ const ACCENTS: Record<string, string> = {
 };
 const words = (code: string) => code.toLowerCase().split("_").map((w) => ACCENTS[w] ?? w).join(" ");
 
+/** Códigos UN/LOCODE e IATA de las rutas de la demo. */
+const PLACES: Record<string, string> = {
+  CNSHA: "Shanghái", CNNGB: "Ningbo", KRPUS: "Busan", NLRTM: "Rotterdam", MXZLO: "Manzanillo", MXLZC: "Lázaro Cárdenas", MXVER: "Veracruz", MXATM: "Altamira", USHOU: "Houston", PVG: "Shanghái Pudong", FRA: "Fráncfort", MEX: "Ciudad de México", MTY: "Monterrey", IAH: "Houston", LAX: "Los Ángeles",
+};
+export const place = (code: string) => PLACES[code] ?? code;
+export const route = (x: { origin: string; destination: string }) =>
+  `${place(x.origin) || "Sin origen"} → ${place(x.destination) || "Sin destino"}`;
+
 /** Traduce los errores de la API de Claude a algo accionable. */
 export const explainError = (detail = "") =>
   /\b401\b|x-api-key|authentication/i.test(detail) ? "Anthropic rechazó la llave de API. Revisa ANTHROPIC_API_KEY en .env y reinicia el servidor."

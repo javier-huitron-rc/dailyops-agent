@@ -1,11 +1,17 @@
 // Junta todo lo que pertenece a un mismo asunto: hilo de correos, cotización, embarque y tracking.
 import type { AppState, Email, Escalation, Inbox, OutboxEmail, Quote, Shipment, TimelineEvent, TrackingEvent } from "./types";
 import { isReady } from "./agent";
-import { label } from "./format";
+import { label, route } from "./format";
 
 export type Chapter = { caseId: string; email?: Email; tracking?: TrackingEvent; events: TimelineEvent[] };
 export type CaseFile = {
+  title: string; contact?: string;
   quote?: Quote; shipment?: Shipment; chapters: Chapter[]; escalations: Escalation[]; outbox: OutboxEmail[];
+};
+
+const cleanSubject = (subject: string) => {
+  const t = subject.replace(/^(re:\s*)?cotización\s+/i, "");
+  return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
 /** `id` puede ser un correo, un evento de tracking, una cotización o un embarque. */
@@ -37,7 +43,11 @@ export function buildCase(id: string, inbox: Inbox | null, state: AppState | nul
   const upcoming = open.find((x) => ("thread_id" in x ? isReady(x, quotes) : x.available !== false));
   const ordered = [...rest.filter((x) => x.processed).map((x) => `CASE-${x.id}`), ...byCase.keys(), ...open.filter((x) => x === upcoming || x.id === id).map((x) => `CASE-${x.id}`)];
 
+  const root = emails.find((e) => e.id === thread);
+  const place = shipment ?? quote;
   return {
+    title: root ? cleanSubject(root.subject) : place ? route(place) : tracking ? label(tracking.event_type) : id,
+    contact: root?.from,
     quote, shipment, chapters: ordered.map(chapter),
     escalations: state?.escalations?.filter((e) => refs.has(e.caso_id)) ?? [],
     outbox: state?.outbox ?? [],
@@ -59,27 +69,65 @@ export function stageOf({ quote, shipment }: CaseFile): { index: number; stopped
   }
 }
 
-export type Next = { who: string; what: string; tone: "wait" | "bad" | "info" | "good" };
+/**
+ * En qué lista va el caso, según quién tiene que moverse:
+ * decide = una persona aprueba aquí · agent = el agente puede avanzar · team = se pasó a alguien del equipo · running = solo esperar.
+ */
+export type Group = "decide" | "agent" | "team" | "running";
+export type Next = { group: Group; who: string; what: string; short: string };
 
-/** Quién tiene el siguiente movimiento. */
 export function nextMove(file: CaseFile, state: AppState | null): Next {
   const { quote, shipment, chapters } = file;
-  const pending = state?.approvals.find((a) => a.status === "pendiente" && (a.ref_id === quote?.id || a.ref_id === shipment?.id));
-  if (pending) return { who: label(pending.role), what: pending.kind === "costos_cotizacion" ? "Aprobar o rechazar el precio." : "Aprobar el aviso al cliente.", tone: "wait" };
+  const pending = pendingOf(file, state)[0];
+  if (pending) return pending.kind === "costos_cotizacion"
+    ? { group: "decide", who: label(pending.role), what: "Aprobar o rechazar el precio.", short: "Aprobar el precio" }
+    : { group: "decide", who: label(pending.role), what: "Aprobar el aviso al cliente.", short: "Aprobar el aviso al cliente" };
 
-  const failed = chapters.find((c) => c.events.at(-1)?.type === "error");
-  if (failed) return { who: "Una persona", what: "Revisar el error: el agente no pudo terminar.", tone: "bad" };
-  const waiting = chapters.find((c) => (c.email ?? c.tracking) && !(c.email ?? c.tracking)!.processed && c.events.length === 0);
+  if (chapters.some((c) => c.events.at(-1)?.type === "error"))
+    return { group: "team", who: "El equipo", what: "El agente no pudo terminar este caso. Revisen el error en la historia.", short: "El agente tuvo un error" };
   const escalation = file.escalations.at(-1);
-  if (escalation && (quote?.status === "escalada" || shipment?.status === "en_riesgo"))
-    return { who: escalation.roles.map(label).join(" y "), what: escalation.que_necesita, tone: "bad" };
-  if (waiting) return { who: "El agente", what: waiting.email ? "Atender el correo que llegó." : "Atender el aviso de tracking que llegó.", tone: "info" };
-
-  if (shipment) return { who: "El agente", what: "Vigilar el tracking y avisar si algo cambia.", tone: "good" };
-  switch (quote?.status) {
-    case "pendiente_info": return { who: "El cliente", what: `Enviar ${quote.missing_fields?.map((f) => label(f).toLowerCase()).join(", ") || "los datos que faltan"}.`, tone: "wait" };
-    case "enviada": return { who: "El cliente", what: "Aceptar la cotización.", tone: "wait" };
-    case "rechazada": return { who: "Ventas y pricing", what: "Definir un nuevo precio o cerrar la solicitud.", tone: "bad" };
-    default: return { who: "El agente", what: "Continuar con la solicitud.", tone: "info" };
+  if (escalation && (quote?.status === "escalada" || shipment?.status === "en_riesgo")) {
+    const who = escalation.roles.map(label).join(" y ");
+    return { group: "team", who, what: escalation.que_necesita, short: `Lo revisa ${who}` };
   }
+  const waiting = upcomingOf(file);
+  if (waiting) return waiting.email
+    ? { group: "agent", who: "El agente", what: file.quote ? "El cliente respondió. El agente puede continuar." : "Llegó una solicitud nueva. El agente puede atenderla.", short: file.quote ? "El cliente respondió" : "Solicitud nueva" }
+    : { group: "agent", who: "El agente", what: "Llegó un aviso de tracking. El agente puede revisarlo.", short: label(waiting.tracking!.event_type) };
+
+  if (shipment) return { group: "running", who: "El agente", what: "Vigila el tracking y avisa si algo cambia.", short: "En viaje, sin pendientes" };
+  switch (quote?.status) {
+    case "pendiente_info": {
+      const missing = quote.missing_fields?.map((f) => label(f).toLowerCase()).join(", ") || "datos";
+      return { group: "running", who: "El cliente", what: `Falta que envíe: ${missing}.`, short: `Espera del cliente: ${missing}` };
+    }
+    case "enviada": return { group: "running", who: "El cliente", what: "Ya tiene la cotización. Falta que la acepte.", short: "Espera que el cliente acepte" };
+    case "rechazada": return { group: "team", who: "Ventas y pricing", what: "Definir un nuevo precio o cerrar la solicitud.", short: "Precio rechazado" };
+    default: return { group: "running", who: "El agente", what: "Continúa con la solicitud.", short: "En proceso" };
+  }
+}
+
+export const pendingOf = ({ quote, shipment }: CaseFile, state: AppState | null) =>
+  state?.approvals.filter((a) => a.status === "pendiente" && (a.ref_id === quote?.id || a.ref_id === shipment?.id)) ?? [];
+
+/** Lo que llegó y el agente todavía no atiende. */
+export const upcomingOf = (file: CaseFile) =>
+  file.chapters.find((c) => { const x = c.email ?? c.tracking; return x && !x.processed && c.events.length === 0; });
+
+export type CaseSummary = { id: string; title: string; group: Group; short: string; caseIds: Set<string>; updated: number };
+
+/** Un renglón por asunto, no por correo. */
+export function listCases(inbox: Inbox | null, state: AppState | null, timeline: TimelineEvent[]): CaseSummary[] {
+  if (!inbox) return [];
+  const quotes = state?.quotes ?? [];
+  const threads = inbox.emails.filter((e) => e.thread_id === e.id);
+  const fromMail = new Set(quotes.filter((q) => threads.some((e) => e.id === q.source_email_id)).map((q) => q.id));
+  const roots = [...threads.map((e) => e.id), ...(state?.shipments ?? []).filter((s) => !fromMail.has(s.quote_id)).map((s) => s.id)];
+  const order = new Map(timeline.map((e, i) => [e.case_id, i]));
+  return roots.map((id) => {
+    const file = buildCase(id, inbox, state, timeline);
+    const next = nextMove(file, state);
+    const caseIds = new Set(file.chapters.map((c) => c.caseId));
+    return { id, title: file.title, group: next.group, short: next.short, caseIds, updated: Math.max(-1, ...[...caseIds].map((c) => order.get(c) ?? -1)) };
+  });
 }
