@@ -1,5 +1,7 @@
-import type { Email, Inbox, TimelineEvent, TimelineType, TrackingEvent } from "../types";
-import { dateTime, humanize, label, time } from "../format";
+import { useState } from "react";
+import type { Approval, Email, Inbox, TimelineEvent, TimelineType, TrackingEvent } from "../types";
+import { caseTitle, outcomeOf, type AgentStatus } from "../agent";
+import { dateTime, explainError, humanize, label, time } from "../format";
 
 const TYPE: Record<TimelineType, { text: string; tone: string }> = {
   detectado: { text: "Detectó", tone: "info" },
@@ -52,18 +54,62 @@ function Source({ email, tracking }: { email?: Email; tracking?: TrackingEvent }
   return null;
 }
 
-type Props = { timeline: TimelineEvent[]; inbox: Inbox | null; selected: string | null; onClear: () => void };
+function Step({ ev }: { ev: TimelineEvent }) {
+  const t = TYPE[ev.type] ?? { text: label(ev.type), tone: "info" };
+  const detail = ev.type === "error" ? explainError(ev.detail) : ev.detail && humanize(ev.detail);
+  return (
+    <li className={`step tone-${t.tone}`}>
+      <span className="step-type">{t.text}</span>
+      <div className="step-main">
+        <p className="step-title">{humanize(ev.title)}</p>
+        {detail && <p className="step-detail">{detail}</p>}
+        {ev.data?.nivel && (
+          <p className="small muted">
+            Nivel: {label(ev.data.nivel)}
+            {ev.data.regla && ["bad", "wait"].includes(t.tone) && ` · Regla: ${label(ev.data.regla).toLowerCase()}`}
+          </p>
+        )}
+      </div>
+      <time className="small muted" dateTime={ev.ts}>{time(ev.ts)}</time>
+    </li>
+  );
+}
 
-export function Activity({ timeline, inbox, selected, onClear }: Props) {
+function Case({ events, title, approvals, active, status, defaultOpen, fixed }: {
+  events: TimelineEvent[]; title: string; approvals: Approval[]; active: boolean; status: AgentStatus; defaultOpen: boolean; fixed: boolean;
+}) {
+  const [choice, setChoice] = useState<boolean | null>(null); // lo que la persona eligió manda sobre lo automático
+  const open = fixed || (choice ?? defaultOpen);
+  const outcome = outcomeOf(events, approvals);
+  const refs = [...new Set(events.map((e) => e.ref_id).filter((r) => r && r !== "RELOJ"))].slice(0, 3).join(" · ");
+  return (
+    <section className={`case${active ? " is-live" : ""}`}>
+      {!fixed && (
+        <button className="case-head" aria-expanded={open} onClick={() => setChoice(!open)}>
+          <span className="case-title">{title}</span>
+          <span className={`case-state ${active ? "live-text" : `tone-${outcome?.tone ?? "info"}`}`}>{active ? "Trabajando" : outcome?.text ?? "Revisado"}</span>
+          <span className="small muted">{refs}{refs && " · "}{events.length} {events.length === 1 ? "paso" : "pasos"}</span>
+        </button>
+      )}
+      {open && (
+        <ol className="steps">
+          {events.map((ev) => <Step key={ev.id} ev={ev} />)}
+          {active && <li className="step thinking"><span className="step-type live-text">Ahora</span><p>{status.thinkingSince !== null ? status.headline : "Trabajando en el siguiente paso"}<span className="dots" aria-hidden="true"><i /><i /><i /></span></p></li>}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+type Props = {
+  timeline: TimelineEvent[]; inbox: Inbox | null; approvals: Approval[]; status: AgentStatus;
+  selected: string | null; onClear: () => void;
+};
+
+export function Activity({ timeline, inbox, approvals, status, selected, onClear }: Props) {
   const email = inbox?.emails.find((e) => e.id === selected);
   const tracking = inbox?.tracking.find((t) => t.id === selected);
   const groups = groupByCase(selected ? timeline.filter((e) => e.case_id === `CASE-${selected}`) : timeline);
-  const titleOf = (caseId: string) => {
-    const id = caseId.replace(/^CASE-/, "");
-    if (id.startsWith("RELOJ")) return "Revisión periódica";
-    const t = inbox?.tracking.find((x) => x.id === id);
-    return inbox?.emails.find((x) => x.id === id)?.subject ?? (t ? `${label(t.event_type)} · ${t.shipment_id}` : id);
-  };
 
   return (
     <div>
@@ -73,7 +119,18 @@ export function Activity({ timeline, inbox, selected, onClear }: Props) {
           <Source email={email} tracking={tracking} />
         </>
       )}
-      {!selected && (
+      {groups.length === 0 && (
+        <p className="empty">
+          {!selected ? "Aquí verás cada paso del agente conforme trabaja. Atiende un correo de la bandeja o activa el piloto automático."
+            : (email ?? tracking)?.processed ? "Este caso ya venía atendido al iniciar; no hay pasos registrados."
+            : "Sin atender. Cuando el agente lo tome, aquí verás cada paso."}
+        </p>
+      )}
+      {groups.map(([caseId, events], i) => (
+        <Case key={caseId} events={events} title={caseTitle(caseId, inbox)} approvals={approvals} status={status}
+          active={status.mood === "working" && status.caseId === caseId} defaultOpen={i === 0} fixed={!!selected} />
+      ))}
+      {!selected && groups.length > 0 && (
         <details className="levels">
           <summary>Qué significa cada nivel de autonomía</summary>
           <dl>
@@ -84,44 +141,6 @@ export function Activity({ timeline, inbox, selected, onClear }: Props) {
           </dl>
         </details>
       )}
-      {groups.length === 0 && (
-        <p className="empty">
-          {!selected ? "El agente todavía no ha procesado nada. Elige un correo de la bandeja o corre la demo."
-            : (email ?? tracking)?.processed ? "Este caso ya venía procesado al iniciar; no hay pasos registrados."
-            : "Sin procesar. Al procesarlo, aquí verás cada paso del agente."}
-        </p>
-      )}
-      {groups.map(([caseId, events]) => (
-        <section key={caseId} className="case">
-          {!selected && (
-            <header>
-              <h3>{titleOf(caseId)}</h3>
-              <span className="small muted">{[...new Set(events.map((e) => e.ref_id).filter((r) => r && r !== "RELOJ"))].slice(0, 3).join(" · ")}</span>
-            </header>
-          )}
-          <ol className="steps">
-            {events.map((ev) => {
-              const t = TYPE[ev.type] ?? { text: label(ev.type), tone: "info" };
-              return (
-                <li key={ev.id} className={`step tone-${t.tone}`}>
-                  <span className="step-type">{t.text}</span>
-                  <div className="step-main">
-                    <p className="step-title">{humanize(ev.title)}</p>
-                    {ev.detail && <p className="step-detail">{humanize(ev.detail)}</p>}
-                    {ev.data?.nivel && (
-                      <p className="small muted">
-                        Nivel: {label(ev.data.nivel)}
-                        {ev.data.regla && ["bad", "wait"].includes(t.tone) && ` · Regla: ${label(ev.data.regla).toLowerCase()}`}
-                      </p>
-                    )}
-                  </div>
-                  <time className="small muted" dateTime={ev.ts}>{time(ev.ts)}</time>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-      ))}
     </div>
   );
 }

@@ -4,8 +4,9 @@ import { date, dateTime, label, usd } from "../format";
 
 export type Decision = { decision: "approve" | "reject"; adjusted_sell_usd?: number; comment?: string };
 type Decide = (id: string, d: Decision) => Promise<boolean>;
+type OpenCase = (caseId: string) => void;
 
-function ApprovalCard({ approval, onDecide }: { approval: Approval; onDecide: Decide }) {
+function ApprovalCard({ approval, onDecide, onOpen }: { approval: Approval; onDecide: Decide; onOpen: OpenCase }) {
   const costs = approval.kind === "costos_cotizacion" ? approval.payload : null;
   const draft = approval.kind === "aviso_cliente_incidencia" ? approval.payload?.draft_email : null;
   const [price, setPrice] = useState(costs ? String(costs.suggested_sell_usd) : "");
@@ -24,7 +25,10 @@ function ApprovalCard({ approval, onDecide }: { approval: Approval; onDecide: De
 
   return (
     <article className="card card-wait">
-      <p className="small muted">{label(approval.role)} · {approval.ref_id}</p>
+      <div className="card-top">
+        <p className="small muted">{label(approval.role)} · {approval.ref_id}</p>
+        <button className="link small" onClick={() => onOpen(approval.case_id)} aria-label={`Ver caso de ${approval.ref_id}`}>Ver caso</button>
+      </div>
       <h3>{costs ? "Aprobar precio de la cotización" : "Aprobar aviso al cliente"}</h3>
       {costs && <CostFields id={approval.id} costs={costs} price={price} setPrice={setPrice} valid={validPrice} sell={sell} />}
       {draft && (
@@ -41,7 +45,7 @@ function ApprovalCard({ approval, onDecide }: { approval: Approval; onDecide: De
       </label>
       <div className="actions">
         <button className="btn btn-primary" disabled={busy || !validPrice} onClick={() => decide("approve")}>
-          {costs ? "Aprobar y enviar" : "Enviar aviso"}
+          {busy ? "Registrando…" : costs ? "Aprobar y enviar" : "Enviar aviso"}
         </button>
         <button className="btn" disabled={busy} onClick={() => decide("reject")}>Rechazar</button>
       </div>
@@ -101,14 +105,14 @@ function EscalationCard({ e }: { e: Escalation }) {
   );
 }
 
-export function Decisions({ state, onDecide }: { state: AppState | null; onDecide: Decide }) {
+export function Decisions({ state, onDecide, onOpen }: { state: AppState | null; onDecide: Decide; onOpen: OpenCase }) {
   const pending = state?.approvals.filter((a) => a.status === "pendiente") ?? [];
   const escalations = [...(state?.escalations ?? [])].reverse();
   return (
     <section className="panel decisions" aria-labelledby="decisions-h">
       <h2 id="decisions-h">Por decidir{pending.length > 0 && <span className="count">{pending.length}</span>}</h2>
-      {pending.length === 0 && <p className="empty">Nada espera tu aprobación.</p>}
-      {pending.map((a) => <ApprovalCard key={`${a.id}-${a.created_at}`} approval={a} onDecide={onDecide} />)}
+      {pending.length === 0 && <p className="empty">Nada espera tu decisión. Cuando el agente necesite un sí, aparecerá aquí.</p>}
+      {pending.map((a) => <ApprovalCard key={`${a.id}-${a.created_at}`} approval={a} onDecide={onDecide} onOpen={onOpen} />)}
       {escalations.length > 0 && (
         <>
           <h2>Escalados a una persona<span className="count count-bad">{escalations.length}</span></h2>
