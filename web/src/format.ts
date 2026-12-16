@@ -4,8 +4,11 @@ const DATE = fmt({ day: "numeric", month: "short", year: "numeric" });
 const DATETIME = fmt({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 const TIME = fmt({ hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
-const safe = (f: Intl.DateTimeFormat, iso?: string) => {
-  const d = new Date(iso ?? "");
+const safe = (f: Intl.DateTimeFormat, iso = "") => {
+  // Una fecha sin hora se interpretaría como medianoche UTC, que en México es el día anterior.
+  const dateOnly = /^\d{4}-\d\d-\d\d$/.test(iso);
+  if (dateOnly) f = DATE;
+  const d = new Date(dateOnly ? `${iso}T12:00:00-06:00` : iso);
   return Number.isNaN(d.getTime()) ? "Sin fecha" : f.format(d);
 };
 export const date = (iso?: string) => safe(DATE, iso);
