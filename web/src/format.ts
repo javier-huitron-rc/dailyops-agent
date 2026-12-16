@@ -57,9 +57,17 @@ const LABELS: Record<string, string> = {
 // Los códigos del backend vienen sin acentos.
 const ACCENTS: Record<string, string> = {
   aereo: "aéreo", aceptacion: "aceptación", valida: "válida", cotizacion: "cotización", aprobacion: "aprobación",
-  historico: "histórico", accion: "acción", maximo: "máximo",
+  historico: "histórico", accion: "acción", maximo: "máximo", revision: "revisión",
 };
 const words = (code: string) => code.toLowerCase().split("_").map((w) => ACCENTS[w] ?? w).join(" ");
+
+/** Traduce los errores de la API de Claude a algo accionable. */
+export const explainError = (detail = "") =>
+  /\b401\b|x-api-key|authentication/i.test(detail) ? "Anthropic rechazó la llave de API. Revisa ANTHROPIC_API_KEY en .env y reinicia el servidor."
+  : /\b429\b|rate.?limit/i.test(detail) ? "Claude recibió demasiadas solicitudes. Espera un momento antes de seguir."
+  : /credit balance/i.test(detail) ? "La cuenta de Anthropic no tiene saldo."
+  : /\b529\b|overloaded/i.test(detail) ? "Claude está saturado en este momento. Intenta más tarde."
+  : detail || "Error desconocido.";
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const label = (code: string) =>

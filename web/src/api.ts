@@ -28,6 +28,7 @@ export function useAgent() {
   const [state, setState] = useState<AppState | null>(null);
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [connected, setConnected] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const pollRequest = useRef(0);
 
@@ -49,12 +50,41 @@ export function useAgent() {
     let source: EventSource;
     let retry: ReturnType<typeof setTimeout>;
 
+    // El backend emite varios pasos en el mismo milisegundo. Se muestran en orden y con pausa para poder
+    // leerlos; los cambios de estado esperan su turno, así una aprobación no aparece antes que sus pasos.
+    let queue: ({ event: TimelineEvent } | { state: AppState })[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    const pump = () => {
+      timer = undefined;
+      while (queue.length) {
+        const item = queue.shift()!;
+        if ("state" in item) {
+          setState(item.state);
+          refreshPolled();
+          continue;
+        }
+        setTimeline((t) => merge(t, [item.event]));
+        if (document.hidden || calm.matches) continue;
+        timer = setTimeout(pump, queue.length > 24 ? 120 : queue.length > 12 ? 320 : 650);
+        setPlaying(true);
+        return;
+      }
+      setPlaying(false);
+    };
+    const enqueue = (item: (typeof queue)[number]) => { queue.push(item); if (!timer) pump(); };
+    const clearQueue = () => { clearTimeout(timer); timer = undefined; queue = []; setPlaying(false); };
+    const onVisibility = () => { if (document.hidden && timer) { clearTimeout(timer); pump(); } };
+    document.addEventListener("visibilitychange", onVisibility);
+
     const connect = () => {
       source = new EventSource("/api/events");
 
       source.onopen = async () => {
         const mine = ++epoch;
         live = [];
+        clearQueue();
         setConnected(true);
         refreshPolled();
         request<Health>("/health").then(setHealth).catch(() => undefined);
@@ -67,24 +97,28 @@ export function useAgent() {
         if (source.readyState === EventSource.CLOSED) retry = setTimeout(connect, 2000);
       };
       source.onmessage = (m) => {
-        const ev = JSON.parse(m.data) as TimelineEvent;
-        live.push(ev);
-        setTimeline((t) => merge(t, [ev]));
+        const event = JSON.parse(m.data) as TimelineEvent;
+        live.push(event);
+        enqueue({ event });
       };
-      source.addEventListener("state", (m) => {
-        setState(JSON.parse((m as MessageEvent).data) as AppState);
-        refreshPolled();
-      });
+      source.addEventListener("state", (m) => enqueue({ state: JSON.parse((m as MessageEvent).data) as AppState }));
       source.addEventListener("reset", () => {
         epoch++;
         live = [];
+        clearQueue();
         setTimeline([]);
         refreshPolled();
       });
     };
     connect();
-    return () => { epoch++; clearTimeout(retry); source.close(); };
+    return () => {
+      epoch++;
+      clearTimeout(retry);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      source.close();
+    };
   }, [refreshPolled]);
 
-  return { health, inbox, state, timeline, audit, connected };
+  return { health, inbox, state, timeline, audit, connected, playing };
 }
