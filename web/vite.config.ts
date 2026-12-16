@@ -9,6 +9,14 @@ export default defineConfig({
     port: 5173,
     host: true,
     allowedHosts: [".trycloudflare.com"],
-    proxy: { "/api": "http://localhost:3001" },
+    proxy: {
+      "/api": {
+        target: "http://localhost:3001",
+        // Si la API se cae, cierra también el stream SSE del navegador para que se entere y reconecte.
+        configure: (proxy) => {
+          proxy.on("proxyRes", (upstream, _req, res) => { upstream.on("close", () => res.end()); });
+        },
+      },
+    },
   },
 });
