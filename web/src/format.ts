@@ -86,7 +86,7 @@ export const label = (code: string) =>
 
 /** Cambia los identificadores técnicos (abrir_embarque, CAMBIO_ETA) por texto legible dentro de una frase. */
 export const humanize = (text: string) =>
-  capital(text.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/gi, (w) => {
+  /^[A-ZÁÉÍÓÚÑ_]+$/.test(text) ? label(text) : capital(text.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/gi, (w) => {
     const t = LABELS[w.toLowerCase()] ?? words(w);
     return t.charAt(0).toLowerCase() + t.slice(1);
   }).replace(/\b(TRANSBORDO|OFFLOAD|CON(?= impacto))\b/g, (w) => w.toLowerCase()).replace(/^escalar$/, "Escalar a una persona"));

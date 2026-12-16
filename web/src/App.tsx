@@ -14,7 +14,20 @@ type View = "trabajo" | "cotizaciones" | "embarques" | "resultados";
 type Notice = { text: string; bad?: boolean };
 const VIEWS: [View, string][] = [["trabajo", "Trabajo"], ["cotizaciones", "Cotizaciones"], ["embarques", "Embarques"], ["resultados", "Resultados"]];
 
+/** En pantallas angostas se ve la lista o un caso, no ambos. Mismo corte que en styles.css. */
+function useNarrow() {
+  const [query] = useState(() => window.matchMedia("(max-width: 760px)"));
+  const [narrow, setNarrow] = useState(query.matches);
+  useEffect(() => {
+    const update = () => setNarrow(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, [query]);
+  return narrow;
+}
+
 export default function App() {
+  const narrow = useNarrow();
   const { health, inbox, state, timeline, audit, connected, playing } = useAgent();
   const status = useAgentStatus({ timeline, inbox, state, playing, connected, live: health?.mode === "live" });
   const [view, setView] = useState<View>("trabajo");
@@ -46,7 +59,7 @@ export default function App() {
 
   // Sin una elección de la persona: el caso en el que trabaja el agente, luego lo que hay que decidir, luego lo último.
   const activeId = working ? ownerOf(status.caseId) : task ? ownerOf(`CASE-${task.id}`) : null;
-  const shown = selected ?? activeId ?? toDecide[0]?.id ?? ownerOf(timeline.at(-1)?.case_id);
+  const shown = selected ?? (narrow ? null : activeId ?? toDecide[0]?.id ?? ownerOf(timeline.at(-1)?.case_id));
   const activeTitle = cases?.find((c) => c.id === activeId)?.title;
   const banner: AgentStatus =
     task ? { ...status, mood: "working", phase: 0, headline: "Tomando el siguiente caso", detail: activeTitle ?? "", caseId: null }
@@ -71,6 +84,17 @@ export default function App() {
     document.title = `${working ? "Trabajando · " : toDecide.length ? `(${toDecide.length}) Por decidir · ` : ""}DailyPilot`;
   }, [working, toDecide.length]);
 
+  // El menú se cierra al hacer clic fuera o con Escape.
+  useEffect(() => {
+    const close = (e: Event) => {
+      if (!menu.current?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !menu.current.contains(e.target as Node)) menu.current.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
+  }, []);
+
   async function attempt(action: () => Promise<unknown>, done?: string) {
     try { await action(); setNotice(done ? { text: done } : null); return true; }
     catch (e) { setNotice({ text: e instanceof Error ? e.message : String(e), bad: true }); return false; }
@@ -82,7 +106,7 @@ export default function App() {
     return ok;
   }
   const decide = (id: string, d: Decision) =>
-    attempt(() => post(`/approvals/${id}`, d), d.decision === "approve" ? "Aprobado. El agente continúa." : "Rechazado. Quedó en la bitácora.");
+    attempt(() => post(`/approvals/${id}`, d), d.decision === "approve" ? "Aprobado y enviado al cliente." : "Rechazado. Quedó en la bitácora.");
 
   function open(id: string) { setSelected(id); setView("trabajo"); window.scrollTo({ top: 0 }); }
   function follow() { setSelected(null); setView("trabajo"); }
@@ -114,10 +138,10 @@ export default function App() {
           </details>
         </header>
         <Cockpit status={banner}>
-          {working && (selected && selected !== activeId || view !== "trabajo") && <button className="btn btn-ghost" onClick={follow}>Ver qué hace</button>}
+          {working && activeId && (shown !== activeId || view !== "trabajo") && <button className="btn btn-ghost" onClick={() => narrow ? open(activeId) : follow()}>Ver qué hace</button>}
           {connected && paused && <button className="btn btn-beam" onClick={() => attempt(() => post("/pause", { paused: false }))}>Reanudar</button>}
           {autopilot
-            ? <button className="btn btn-ghost" onClick={() => setAutopilot(false)}>Detener después de este</button>
+            ? <button className="btn btn-ghost" onClick={() => setAutopilot(false)}>{working || task ? "Detener después de este" : "Dejar de avanzar solo"}</button>
             : available && !working && !paused && <button className={`btn ${toDecide.length ? "btn-ghost" : "btn-beam"}`} onClick={() => { follow(); setAutopilot(true); }}>{timeline.length ? "Seguir trabajando" : "Empezar a trabajar"}</button>}
           {toDecide.length > 0 && !(view === "trabajo" && toDecide.some((c) => c.id === shown)) && (
             <button className="btn btn-decide" onClick={() => open(toDecide[0].id)}>{toDecide.length === 1 ? "Decidir" : `Decidir (${toDecide.length})`}</button>
