@@ -83,7 +83,7 @@ export function Shipments({ items, onOpen }: { items: Shipment[]; onOpen: (id: s
 }
 
 export function Outbox({ items }: { items: OutboxEmail[] }) {
-  if (!items.length) return <p className="empty">El agente aún no ha escrito correos.</p>;
+  if (!items.length) return <p className="empty">DailyPilot aún no ha escrito correos.</p>;
   return (
     <ul className="outbox">
       {[...items].reverse().map((m) => (
@@ -102,7 +102,7 @@ export function Outbox({ items }: { items: OutboxEmail[] }) {
 }
 
 export function AuditLog({ items }: { items: AuditEntry[] }) {
-  if (!items.length) return <p className="empty">La bitácora está vacía. Aquí queda cada decisión del agente y de las personas.</p>;
+  if (!items.length) return <p className="empty">La bitácora está vacía. Aquí queda cada decisión de DailyPilot y de las personas.</p>;
   return (
     <div className="table-wrap">
       <table>

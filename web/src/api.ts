@@ -6,7 +6,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`/api${path}`, init);
   } catch {
-    throw new Error("No hay conexión con el agente. Revisa que la API esté corriendo.");
+    throw new Error("No hay conexión con DailyPilot. Revisa que la API esté corriendo.");
   }
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(body?.error ?? `La API respondió con error ${res.status}.`);

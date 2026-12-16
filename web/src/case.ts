@@ -84,7 +84,7 @@ export function nextMove(file: CaseFile, state: AppState | null): Next {
     : { group: "decide", who: label(pending.role), what: "Aprobar el aviso al cliente.", short: "Aprobar el aviso al cliente" };
 
   if (chapters.some((c) => c.events.at(-1)?.type === "error"))
-    return { group: "team", who: "El equipo", what: "El agente no pudo terminar este caso. Revisen el error en la historia.", short: "El agente tuvo un error" };
+    return { group: "team", who: "El equipo", what: "DailyPilot no pudo terminar este caso. Revisen el error en la historia.", short: "DailyPilot tuvo un error" };
   const escalation = file.escalations.at(-1);
   if (escalation && (quote?.status === "escalada" || shipment?.status === "en_riesgo")) {
     const who = escalation.roles.map(label).join(" y ");
@@ -92,10 +92,10 @@ export function nextMove(file: CaseFile, state: AppState | null): Next {
   }
   const waiting = upcomingOf(file);
   if (waiting) return waiting.email
-    ? { group: "agent", who: "El agente", what: file.quote ? "El cliente respondió. El agente puede continuar." : "Llegó una solicitud nueva. El agente puede atenderla.", short: file.quote ? "El cliente respondió" : "Solicitud nueva" }
-    : { group: "agent", who: "El agente", what: "Llegó un aviso de tracking. El agente puede revisarlo.", short: label(waiting.tracking!.event_type) };
+    ? { group: "agent", who: "DailyPilot", what: file.quote ? "El cliente respondió. DailyPilot puede continuar." : "Llegó una solicitud nueva. DailyPilot puede atenderla.", short: file.quote ? "El cliente respondió" : "Solicitud nueva" }
+    : { group: "agent", who: "DailyPilot", what: "Llegó un aviso de tracking. DailyPilot puede revisarlo.", short: label(waiting.tracking!.event_type) };
 
-  if (shipment) return { group: "running", who: "El agente", what: "Vigila el tracking y avisa si algo cambia.", short: "En viaje, sin pendientes" };
+  if (shipment) return { group: "running", who: "DailyPilot", what: "Vigila el tracking y avisa si algo cambia.", short: "En viaje, sin pendientes" };
   switch (quote?.status) {
     case "pendiente_info": {
       const missing = quote.missing_fields?.map((f) => label(f).toLowerCase()).join(", ") || "datos";
@@ -103,7 +103,7 @@ export function nextMove(file: CaseFile, state: AppState | null): Next {
     }
     case "enviada": return { group: "running", who: "El cliente", what: "Ya tiene la cotización. Falta que la acepte.", short: "Espera que el cliente acepte" };
     case "rechazada": return { group: "team", who: "Ventas y pricing", what: "Definir un nuevo precio o cerrar la solicitud.", short: "Precio rechazado" };
-    default: return { group: "running", who: "El agente", what: "Continúa con la solicitud.", short: "En proceso" };
+    default: return { group: "running", who: "DailyPilot", what: "Continúa con la solicitud.", short: "En proceso" };
   }
 }
 

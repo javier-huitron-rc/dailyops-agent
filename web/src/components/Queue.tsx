@@ -1,10 +1,10 @@
 import type { CaseSummary, Group } from "../case";
 
 const GROUPS: { id: Group | "now"; title: string; hint: string }[] = [
-  { id: "now", title: "El agente está en esto", hint: "" },
+  { id: "now", title: "DailyPilot está en esto", hint: "" },
   { id: "decide", title: "Necesitan tu decisión", hint: "" },
-  { id: "agent", title: "El agente puede avanzar", hint: "" },
-  { id: "team", title: "Los revisa el equipo", hint: "El agente se detuvo y los pasó" },
+  { id: "agent", title: "DailyPilot puede avanzar", hint: "" },
+  { id: "team", title: "Los revisa el equipo", hint: "DailyPilot se detuvo y los pasó" },
   { id: "running", title: "En curso", hint: "No tienes que hacer nada" },
 ];
 

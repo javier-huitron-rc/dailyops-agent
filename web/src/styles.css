@@ -69,7 +69,7 @@ summary { cursor: pointer; }
 .menu-list span { font-size: 13px; color: var(--muted); }
 
 /* Cabina: qué hace el agente ahora mismo */
-.cockpit { --glow: #9db4bf; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px) auto; align-items: center; gap: 12px 48px; padding: 8px 24px 18px; }
+.cockpit { --glow: #9db4bf; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px) auto; align-items: center; gap: 12px 24px; padding: 8px 24px 18px; }
 .mood-working { --glow: var(--beam); } .mood-waiting { --glow: #ffcc5c; } .mood-error, .mood-offline { --glow: #ff9d92; } .mood-idle { --glow: #86dcae; }
 .now { min-width: 0; }
 .now-headline { display: flex; align-items: baseline; gap: 12px; font-size: 26px; line-height: 1.25; font-weight: 600; }
@@ -99,6 +99,19 @@ summary { cursor: pointer; }
 .btn-beam { background: var(--beam); border-color: var(--beam); color: #06283a; }
 .btn-decide { background: #ffcc5c; border-color: #ffcc5c; color: #2e2100; }
 .btn-ghost { background: none; border-color: #ffffff61; color: var(--bar-text); }
+
+/* DailyPilot: el color y el movimiento dicen cómo está */
+.pilot { --p: #86dcae; position: relative; flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: #0f2029; color: var(--p); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--p) 45%, transparent); transition: color .4s, box-shadow .4s; }
+.pilot svg { width: 46%; margin-left: 6%; }
+.pilot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--p); opacity: 0; animation: ping 3.6s ease-out infinite; }
+.pilot-working { --p: var(--beam); }
+.pilot-working svg { animation: fly 1.5s ease-in-out infinite; }
+.pilot-working::after { opacity: 1; border-color: var(--p) transparent transparent; animation: spin 1s linear infinite; }
+.pilot-waiting { --p: #ffcc5c; }
+.pilot-error, .pilot-offline { --p: #ff9d92; }
+.pilot-paused { --p: #9db4bf; }
+.pilot-paused::after, .pilot-offline::after, .pilot-error::after, .is-small::after { animation: none; }
+.pilot.is-small { width: 26px; height: 26px; align-self: center; }
 
 /* Trabajo: lista de casos y un caso abierto */
 .work { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 28px; max-width: 1280px; margin: 0 auto; padding: 24px 28px 60px; align-items: start; }
@@ -142,6 +155,7 @@ summary { cursor: pointer; }
 .action-decide > header h3 { color: var(--wait); }
 .action-team { background: var(--bad-bg); border-color: transparent; }
 .action-agent { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; background: color-mix(in srgb, var(--live) 9%, transparent); border-color: transparent; font-size: 16px; }
+.action-agent p { flex: 1 1 220px; }
 .action-agent .btn { min-height: 44px; }
 .waiting { padding: 14px 18px; border-radius: 10px; background: var(--sunken); }
 .options { padding-left: 18px; list-style: disc; }
@@ -249,6 +263,8 @@ td:first-child { white-space: nowrap; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes ping { 0% { opacity: .9; transform: scale(.8); } 70%, 100% { opacity: 0; transform: scale(1.9); } }
+@keyframes spin { to { transform: rotate(1turn); } }
+@keyframes fly { 50% { transform: translateX(3px); } }
 @keyframes breathe { 50% { opacity: .25; } }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -263,7 +279,8 @@ td:first-child { white-space: nowrap; }
   .topbar nav { order: 1; justify-content: space-between; width: calc(100% + 16px); margin: 0 -8px; }
   .topbar nav button { padding: 4px 8px; font-size: 14px; }
   .cockpit { flex-wrap: wrap; gap: 14px; padding: 14px 16px 18px; }
-  .now { flex: 1 0 100%; }
+  .now { flex: 1 1 0; }
+  .pilot { width: 44px; height: 44px; }
   .now-headline { font-size: 22px; }
   .cockpit-actions { width: 100%; }
   .cockpit-actions .btn { flex: 1; }
