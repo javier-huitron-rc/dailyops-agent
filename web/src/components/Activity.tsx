@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { Approval, Email, Inbox, TimelineEvent, TimelineType, TrackingEvent } from "../types";
+import type { Approval, Inbox, TimelineEvent, TimelineType } from "../types";
 import { caseTitle, outcomeOf, type AgentStatus } from "../agent";
-import { dateTime, explainError, humanize, label, time } from "../format";
+import { explainError, humanize, label, time } from "../format";
 
 const TYPE: Record<TimelineType, { text: string; tone: string }> = {
   detectado: { text: "Detectó", tone: "info" },
@@ -15,12 +15,6 @@ const TYPE: Record<TimelineType, { text: string; tone: string }> = {
   error: { text: "Error", tone: "bad" },
 };
 
-const DETAIL: Record<string, string> = {
-  previous_eta: "ETA anterior", new_eta: "ETA nueva", delay_hours: "Retraso (h)", reason: "Motivo",
-  previous_flight: "Vuelo anterior", new_flight: "Vuelo nuevo", transshipment_port: "Puerto de transbordo",
-  pieces: "Bultos", weight_kg: "Peso (kg)", source: "Fuente",
-};
-
 /** Casos ordenados por actividad reciente; dentro de cada caso, los pasos en orden. */
 function groupByCase(events: TimelineEvent[]) {
   const groups = new Map<string, TimelineEvent[]>();
@@ -32,29 +26,7 @@ function groupByCase(events: TimelineEvent[]) {
   return [...groups].reverse();
 }
 
-function Source({ email, tracking }: { email?: Email; tracking?: TrackingEvent }) {
-  if (email) return (
-    <article className="source">
-      <p className="small muted">De {email.from} · {dateTime(email.received_at)}</p>
-      <h3>{email.subject}</h3>
-      <p className="mail-body">{email.body}</p>
-    </article>
-  );
-  if (tracking) return (
-    <article className="source">
-      <p className="small muted">Tracking {tracking.id} · {tracking.available === false ? "embarque aún no abierto" : `embarque ${tracking.shipment_id}`}</p>
-      <h3>{label(tracking.event_type)}</h3>
-      <dl className="facts">
-        {Object.entries(tracking.details).filter(([k]) => k in DETAIL).map(([k, v]) => (
-          <div key={k}><dt>{DETAIL[k]}</dt><dd>{k.endsWith("_eta") ? dateTime(String(v)) : String(v)}</dd></div>
-        ))}
-      </dl>
-    </article>
-  );
-  return null;
-}
-
-function Step({ ev }: { ev: TimelineEvent }) {
+export function Step({ ev }: { ev: TimelineEvent }) {
   const t = TYPE[ev.type] ?? { text: label(ev.type), tone: "info" };
   const detail = ev.type === "error" ? explainError(ev.detail) : ev.detail && humanize(ev.detail);
   return (
@@ -75,62 +47,55 @@ function Step({ ev }: { ev: TimelineEvent }) {
   );
 }
 
-function Case({ events, title, approvals, active, status, defaultOpen, fixed }: {
-  events: TimelineEvent[]; title: string; approvals: Approval[]; active: boolean; status: AgentStatus; defaultOpen: boolean; fixed: boolean;
+export const Thinking = ({ status }: { status: AgentStatus }) => (
+  <li className="step thinking">
+    <span className="step-type live-text">Ahora</span>
+    <p>{status.thinkingSince !== null ? status.headline : "Trabajando en el siguiente paso"}<span className="dots" aria-hidden="true"><i /><i /><i /></span></p>
+  </li>
+);
+
+function Case({ events, title, approvals, active, status, defaultOpen, onOpen }: {
+  events: TimelineEvent[]; title: string; approvals: Approval[]; active: boolean; status: AgentStatus; defaultOpen: boolean; onOpen?: () => void;
 }) {
   const [choice, setChoice] = useState<boolean | null>(null); // lo que la persona eligió manda sobre lo automático
-  const open = fixed || (choice ?? defaultOpen);
+  const open = choice ?? defaultOpen;
   const outcome = outcomeOf(events, approvals);
   const refs = [...new Set(events.map((e) => e.ref_id).filter((r) => r && r !== "RELOJ"))].slice(0, 3).join(" · ");
   return (
     <section className={`case${active ? " is-live" : ""}`}>
-      {!fixed && (
-        <button className="case-head" aria-expanded={open} onClick={() => setChoice(!open)}>
-          <span className="case-title">{title}</span>
-          <span className={`case-state ${active ? "live-text" : `tone-${outcome?.tone ?? "info"}`}`}>{active ? "Trabajando" : outcome?.text ?? "Revisado"}</span>
-          <span className="small muted">{refs}{refs && " · "}{events.length} {events.length === 1 ? "paso" : "pasos"}</span>
-        </button>
-      )}
+      <button className="case-head" aria-expanded={open} onClick={() => setChoice(!open)}>
+        <span className="case-title">{title}</span>
+        <span className={`case-state ${active ? "live-text" : `tone-${outcome?.tone ?? "info"}`}`}>{active ? "Trabajando" : outcome?.text ?? "Revisado"}</span>
+        <span className="small muted">{refs}{refs && " · "}{events.length} {events.length === 1 ? "paso" : "pasos"}</span>
+      </button>
       {open && (
         <ol className="steps">
           {events.map((ev) => <Step key={ev.id} ev={ev} />)}
-          {active && <li className="step thinking"><span className="step-type live-text">Ahora</span><p>{status.thinkingSince !== null ? status.headline : "Trabajando en el siguiente paso"}<span className="dots" aria-hidden="true"><i /><i /><i /></span></p></li>}
+          {active && <Thinking status={status} />}
         </ol>
       )}
+      {open && onOpen && <button className="link case-open" onClick={onOpen}>Ver el caso completo</button>}
     </section>
   );
 }
 
-type Props = {
-  timeline: TimelineEvent[]; inbox: Inbox | null; approvals: Approval[]; status: AgentStatus;
-  selected: string | null; onClear: () => void;
-};
+type Props = { timeline: TimelineEvent[]; inbox: Inbox | null; approvals: Approval[]; status: AgentStatus; onOpen: (id: string) => void };
 
-export function Activity({ timeline, inbox, approvals, status, selected, onClear }: Props) {
-  const email = inbox?.emails.find((e) => e.id === selected);
-  const tracking = inbox?.tracking.find((t) => t.id === selected);
-  const groups = groupByCase(selected ? timeline.filter((e) => e.case_id === `CASE-${selected}`) : timeline);
-
+export function Activity({ timeline, inbox, approvals, status, onOpen }: Props) {
+  const groups = groupByCase(timeline);
   return (
     <div>
-      {selected && (
-        <>
-          <button className="link" onClick={onClear}>Ver toda la actividad</button>
-          <Source email={email} tracking={tracking} />
-        </>
-      )}
       {groups.length === 0 && (
-        <p className="empty">
-          {!selected ? "Aquí verás cada paso del agente conforme trabaja. Atiende un correo de la bandeja o activa el piloto automático."
-            : (email ?? tracking)?.processed ? "Este caso ya venía atendido al iniciar; no hay pasos registrados."
-            : "Sin atender. Cuando el agente lo tome, aquí verás cada paso."}
-        </p>
+        <p className="empty">Aquí verás cada paso del agente conforme trabaja. Atiende un correo de la bandeja o activa el piloto automático.</p>
       )}
-      {groups.map(([caseId, events], i) => (
-        <Case key={caseId} events={events} title={caseTitle(caseId, inbox)} approvals={approvals} status={status}
-          active={status.mood === "working" && status.caseId === caseId} defaultOpen={i === 0} fixed={!!selected} />
-      ))}
-      {!selected && groups.length > 0 && (
+      {groups.map(([caseId, events], i) => {
+        const target = caseId.startsWith("CASE-RELOJ") ? events.find((e) => e.ref_id?.startsWith("COT-"))?.ref_id : caseId.replace(/^CASE-/, "");
+        return (
+          <Case key={caseId} events={events} title={caseTitle(caseId, inbox)} approvals={approvals} status={status}
+            active={status.mood === "working" && status.caseId === caseId} defaultOpen={i === 0} onOpen={target ? () => onOpen(target) : undefined} />
+        );
+      })}
+      {groups.length > 0 && (
         <details className="levels">
           <summary>Qué significa cada nivel de autonomía</summary>
           <dl>

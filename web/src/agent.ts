@@ -1,6 +1,6 @@
 // Deduce qué está haciendo el agente a partir de los eventos. El backend no manda una señal de "terminé".
 import { useEffect, useState } from "react";
-import type { AppState, Approval, Inbox, TimelineEvent } from "./types";
+import type { AppState, Approval, Email, Inbox, Quote, TimelineEvent } from "./types";
 import { explainError, humanize, label } from "./format";
 
 export const PHASES = ["Detecta", "Decide", "Actúa", "Avisa"] as const;
@@ -110,16 +110,19 @@ export function useAgentStatus({ timeline, inbox, state, playing, connected, liv
     : { ...still, mood: "idle", headline: "Todo al día", detail: "Vigilando la bandeja y el tracking." };
 }
 
+/** Una respuesta solo tiene sentido cuando su cotización espera datos o ya salió al cliente. */
+export const isReady = (email: Email, quotes: Quote[]) =>
+  email.thread_id === email.id ||
+  ["pendiente_info", "enviada", "aceptada"].includes(quotes.find((q) => q.source_email_id === email.thread_id)?.status ?? "");
+
 /**
  * Siguiente asunto que el piloto automático puede tomar. Las respuestas esperan a que su cotización esté en un
  * punto donde tengan sentido: no se procesa una aceptación antes de que pricing apruebe y salga el precio.
  */
 export function nextTask(inbox: Inbox | null, state: AppState | null): { kind: "email" | "tracking"; id: string } | null {
   if (!inbox || !state) return null;
-  const ready = (threadId: string) =>
-    ["pendiente_info", "enviada", "aceptada"].includes(state.quotes.find((q) => q.source_email_id === threadId)?.status ?? "");
   const email = inbox.emails
-    .filter((e) => !e.processed && (e.thread_id === e.id || ready(e.thread_id)))
+    .filter((e) => !e.processed && isReady(e, state.quotes))
     .sort((a, b) => Date.parse(a.received_at) - Date.parse(b.received_at))[0];
   if (email) return { kind: "email", id: email.id };
   const tracking = inbox.tracking.find((t) => !t.processed && t.available !== false);
