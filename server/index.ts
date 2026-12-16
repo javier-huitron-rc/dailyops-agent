@@ -1,14 +1,17 @@
 // API de DailyPilot según CONTRATO.md. Base: http://localhost:3001/api
 import express, { type Request, type Response } from "express";
 import { data, store, bus } from "./store.js";
-import { encolar, precargar, modoAgente, correrDemo, casoDe, crearCliente, proveedor, modelo, esLocal, Cancelado, type EventoEntrada } from "./agent/loop.js";
+import { encolar, precargar, modoAgente, correrDemo, correrLlegadas, casoDe, crearCliente, proveedor, modelo, esLocal, Cancelado, type EventoEntrada } from "./agent/loop.js";
 import { resolverAprobacion } from "./domain/actions.js";
 import { resolverEmbarque } from "./tools/index.js";
 import { approvalDTO, inboxDTO, stateDTO } from "./api/dto.js";
+import { rutaMcp, configurarPuerto, modeloClaudeCode, pingClaudeCode } from "./agent/claudeCode.js";
 import { resumenSubagentes } from "./agent/agentes.js";
 
 const app = express();
 app.use(express.json());
+// MCP para Claude Code (modo claude): cada ejecución usa /mcp/<id> y solo ve las herramientas de su subagente.
+app.use("/mcp", rutaMcp);
 
 const PORT = Number(process.env.PORT ?? 3001);
 const MODEL = modelo();
@@ -29,7 +32,7 @@ app.get("/api/health", (_req, res) => {
   res.json({
     ok: true, mode: modoAgente(), provider: proveedor(), model: MODEL, hasKey: Boolean(process.env.ANTHROPIC_API_KEY),
     // extra: texto listo para el encabezado del front
-    provider_label: modoAgente() !== "live" ? "Modo guion" : local ? `Con ${MODEL} (local)` : `Con Claude (${MODEL})`,
+    provider_label: modoAgente() === "claude" ? `Con Claude ${modeloClaudeCode()} (Claude Code)` : modoAgente() !== "live" ? "Modo guion" : local ? `Con ${MODEL} (local)` : `Con Claude (${MODEL})`,
     agents: resumenSubagentes(),   // extra: subagentes con su dueño y sus herramientas
   });
 });
@@ -56,10 +59,13 @@ app.post("/api/run/tracking/:id", (req: Request<{ id: string }>, res) => {
 });
 
 let demoCorriendo = false;
-app.post("/api/run/demo", (_req, res) => {
-  if (demoCorriendo) return error(res, 409, "La demo ya está corriendo");
+// Llegadas simuladas + subagentes en paralelo. auto_approve=false (botón "Que DailyPilot empiece"): las decisiones
+// las toma la persona y no se adelanta el reloj. Por defecto (demo completa): pricing aprueba solo y al final avanza 24 h.
+app.post("/api/run/demo", (req, res) => {
+  if (demoCorriendo) return error(res, 409, "Ya están llegando correos: DailyPilot ya está trabajando");
   demoCorriendo = true;
-  correrDemo(modoAgente(), undefined, (id) => resolverAprobacion(id, "APROBAR", "Aprobado en demo automática"))
+  const auto = req.body?.auto_approve !== false;
+  correrLlegadas(modoAgente(), auto ? (id) => resolverAprobacion(id, "APROBAR", "Aprobado en demo automática") : null, { reloj: auto })
     .catch((e) => console.error("[demo]", e.message))
     .finally(() => { demoCorriendo = false; });
   res.json({ status: "started" });
@@ -112,6 +118,10 @@ app.get("/api/events", (req, res) => {
 
 // Una sola llamada al modelo (Claude u Ollama local) para comprobar que responde.
 app.get("/api/ping-claude", async (_req, res) => {
+  if (modoAgente() === "claude") {
+    try { return res.json({ ok: true, via: "claude-code", ...(await pingClaudeCode()) }); }
+    catch (err) { return res.status(502).json({ ok: false, via: "claude-code", error: err instanceof Error ? err.message : String(err) }); }
+  }
   if (modoAgente() !== "live") return error(res, 500, "No hay modelo configurado: pon ANTHROPIC_API_KEY (Claude) o ANTHROPIC_BASE_URL=http://localhost:11434 (Ollama) en .env y reinicia.");
   try {
     const msg = await crearCliente().messages.create({ model: MODEL, max_tokens: 100, messages: [{ role: "user", content: "Responde solo: 'pong desde Claude'." }] });
@@ -122,6 +132,7 @@ app.get("/api/ping-claude", async (_req, res) => {
   }
 });
 
+configurarPuerto(PORT);
 app.listen(PORT, () => {
-  console.log(`API lista en http://localhost:${PORT} · modo ${modoAgente()} · ${modoAgente() === "live" ? `${proveedor()} · modelo ${MODEL}` : "guion replay (sin modelo)"}`);
+  console.log(`API lista en http://localhost:${PORT} · modo ${modoAgente()} · ${modoAgente() === "claude" ? `Claude Code (${modeloClaudeCode()}), sin API key` : modoAgente() === "live" ? `${proveedor()} · modelo ${MODEL}` : "guion replay (sin modelo)"}`);
 });

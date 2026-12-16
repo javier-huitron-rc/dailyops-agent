@@ -1,5 +1,5 @@
 // Acciones que cambian el estado (Zeniix simulado + correo simulado). Las usan las tools, la API y la revisión periódica.
-import { data, store, usuarioPorRol, clientePorId } from "../store.js";
+import { data, store, usuarioPorRol, clientePorId, contexto } from "../store.js";
 import { evaluar, rolOps } from "../rules/engine.js";
 import type { Aprobacion, Escalamiento, Rol, Cotizacion, OutboxEmail } from "../types.js";
 import { ahoraLocal } from "../store.js";
@@ -23,7 +23,10 @@ export function escalar(e: Escalamiento, etapa: "COTIZACION" | "EMBARQUE" | "REV
   const ventas = nombreVentas(cot);
   const personas = e.roles.map((r) => (r === "VENTAS" && ventas ? ventas.nombre : usuarioPorRol(r)?.nombre ?? r));
   const regla = origen === "red_de_seguridad" ? "RED_DE_SEGURIDAD" : "ESCALAMIENTO";
-  store.paso({ caso_id: e.caso_id, tipo: "escalo", titulo: `Escaló a ${personas.join(" y ")}`, detalle: e.vence ? `${e.que_paso} · Plazo para investigar: ${e.vence}` : e.que_paso, nivel: "LEER_Y_ALERTAR", regla, data: { ...e, personas } });
+  // Si lo que se escaló es una aceptación dudosa, deja claro quién la verifica y que al remitente no se le contestó.
+  const aceptacionDudosa = store.cotizaciones.get(e.caso_id)?.estatus === "ENVIADA" && e.roles.includes("VENTAS");
+  const siguiente = aceptacionDudosa ? ` · ${personas.join(" y ")} lo confirma con el contacto registrado del cliente. Al remitente no le respondí.` : "";
+  store.paso({ caso_id: e.caso_id, tipo: "escalo", titulo: `Escaló a ${personas.join(" y ")}`, detalle: (e.vence ? `${e.que_paso} · Plazo para investigar: ${e.vence}` : e.que_paso) + siguiente, nivel: "LEER_Y_ALERTAR", regla, data: { ...e, personas } });
   store.registrar({ caso_id: e.caso_id, etapa, leyo: e.que_reviso, decidio: `Escalar: ${e.por_que_no_actuo}`, nivel: "LEER_Y_ALERTAR", regla, hizo: `escalar → ${e.roles.join(", ")}`, resultado: "Caso en pausa hasta respuesta humana" });
   store.emitirEstado();
 }
@@ -39,6 +42,13 @@ export function crearAprobacion(a: Omit<Aprobacion, "id" | "estatus" | "creada" 
 export function resolverAprobacion(id: string, decision: "APROBAR" | "RECHAZAR", comentario?: string, ajustePrecio?: number) {
   const a = store.aprobaciones.get(id);
   if (!a) throw new Error(`No existe la aprobación ${id}`);
+  // Lo que pasa tras la decisión lo hace el subagente dueño: precios = Cotizador, avisos de incidencia = Seguimiento.
+  const agente = a.tipo === "AVISO_CLIENTE_IMPACTO" ? "AGT-SEG" : "AGT-COT";
+  return contexto.run({ caso: a.case_id, agente }, () => resolverAprobacionEn(a, decision, comentario, ajustePrecio));
+}
+
+function resolverAprobacionEn(a: Aprobacion, decision: "APROBAR" | "RECHAZAR", comentario?: string, ajustePrecio?: number) {
+  const id = a.id;
   if (a.estatus !== "PENDIENTE") throw new Error(`La aprobación ${id} ya está ${a.estatus.toLowerCase()}`);
   const casoPrevio = store.casoActual;
   store.casoActual = a.case_id;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AppState, Inbox, OutboxEmail, TimelineEvent, TrackingEvent } from "../types";
 import { outcomeOf, type AgentStatus } from "../agent";
 import { buildCase, nextMove, pendingOf, STAGES, stageOf, upcomingOf, type CaseFile, type Chapter } from "../case";
@@ -7,6 +7,7 @@ import { DecisionBox, EscalationBox, type Decision } from "./Decisions";
 import { Pilot } from "./Pilot";
 import { Price } from "./Records";
 import { Step, Thinking } from "./Steps";
+import { Inicial, useAparece } from "../appear";
 
 const DETAIL: Record<string, string> = {
   previous_eta: "ETA anterior", new_eta: "ETA nueva", delay_hours: "Retraso (h)", reason: "Motivo",
@@ -39,7 +40,10 @@ function TrackingNotice({ tracking }: { tracking: TrackingEvent }) {
 }
 
 function chapterTitle({ email, tracking }: Chapter) {
-  if (email) return email.thread_id === email.id ? "El cliente pidió una cotización" : "El cliente respondió";
+  if (email) {
+    if (email.known_sender === false) return "Correo de un remitente no registrado";
+    return email.thread_id === email.id ? "El cliente pidió una cotización" : "El cliente respondió";
+  }
   return tracking ? `Tracking: ${label(tracking.event_type).toLowerCase()}` : "Revisión periódica";
 }
 
@@ -49,7 +53,9 @@ function ChapterView({ chapter, outbox, status, state, defaultOpen }: {
   const [choice, setChoice] = useState<boolean | null>(null); // lo que la persona eligió manda sobre lo automático
   const [full, setFull] = useState(false);
   const { caseId, email, tracking, events } = chapter;
-  const active = status.mood === "working" && status.caseId === caseId;
+  // Activo si es el caso que narra el agente o si otro subagente lo trabaja en paralelo.
+  const primary = status.mood === "working" && status.caseId === caseId;
+  const active = primary || !!state?.running_all?.some((r) => r.case_id === caseId);
   const open = active || (choice ?? defaultOpen);
   // "Detectado" repite el correo que ya se ve arriba; todo lo demás se queda en la historia.
   const visible = full ? events : events.filter((e) => e.type !== "detectado");
@@ -72,10 +78,10 @@ function ChapterView({ chapter, outbox, status, state, defaultOpen }: {
               {visible.map((ev) => {
                 const sent = !full && ev.type === "hecho_solo" ? outbox.find((m) => m.id === ev.data?.outbox_id) : undefined;
                 return sent
-                  ? <li key={ev.id} className="sent"><Message mine from={`DailyPilot a ${sent.to}`} when={ev.ts} subject={sent.subject} body={sent.body} /></li>
+                  ? <Sent key={ev.id} id={ev.id}><Message mine from={`DailyPilot a ${sent.to}`} when={ev.ts} subject={sent.subject} body={sent.body} /></Sent>
                   : <Step key={ev.id} ev={ev} full={full} />;
               })}
-              {active && <Thinking status={status} />}
+              {active && <Thinking status={primary ? status : { ...status, thinkingSince: null }} />}
             </ol>
           )}
           {!active && events.length > 0 && (
@@ -85,6 +91,11 @@ function ChapterView({ chapter, outbox, status, state, defaultOpen }: {
       )}
     </li>
   );
+}
+
+function Sent({ id, children }: { id: string; children: ReactNode }) {
+  const { ref, nuevo } = useAparece<HTMLLIElement>(id);
+  return <li ref={ref} className={`sent${nuevo ? " is-new" : ""}`}>{children}</li>;
 }
 
 function Facts({ file, timeline }: { file: CaseFile; timeline: TimelineEvent[] }) {
@@ -106,6 +117,9 @@ type Props = {
 };
 
 export function CaseView({ id, inbox, state, timeline, status, disabled, onBack, onRun, onDecide }: Props) {
+  // Lo que se pinta al abrir este caso se muestra quieto; solo se anima lo que llegue después.
+  const montado = useRef(false);
+  useEffect(() => { montado.current = true; }, []);
   const file = buildCase(id, inbox, state, timeline);
   const { quote, shipment } = file;
   const base = shipment ?? quote;
@@ -114,10 +128,12 @@ export function CaseView({ id, inbox, state, timeline, status, disabled, onBack,
   const pending = pendingOf(file, state);
   const upcoming = upcomingOf(file);
   const item = upcoming?.email ?? upcoming?.tracking;
-  const working = status.mood === "working" && file.chapters.some((c) => c.caseId === status.caseId);
-  const latest = working ? status.caseId : (upcoming ?? file.chapters.at(-1))?.caseId;
+  const runningHere = file.chapters.find((c) => state?.running_all?.some((r) => r.case_id === c.caseId))?.caseId;
+  const working = (status.mood === "working" && file.chapters.some((c) => c.caseId === status.caseId)) || !!runningHere;
+  const latest = working ? (file.chapters.some((c) => c.caseId === status.caseId) ? status.caseId : runningHere) : (upcoming ?? file.chapters.at(-1))?.caseId;
 
   return (
+    <Inicial.Provider value={!montado.current}>
     <article className="case-view">
       <button className="link back" onClick={onBack}>Todos los casos</button>
       <header>
@@ -151,5 +167,6 @@ export function CaseView({ id, inbox, state, timeline, status, disabled, onBack,
           : <ol>{file.chapters.map((c) => <ChapterView key={c.caseId} chapter={c} outbox={file.outbox} status={status} state={state} defaultOpen={!pending.length && c.caseId === latest} />)}</ol>}
       </section>
     </article>
+    </Inicial.Provider>
   );
 }

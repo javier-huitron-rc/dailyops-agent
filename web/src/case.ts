@@ -39,8 +39,11 @@ export function buildCase(id: string, inbox: Inbox | null, state: AppState | nul
     email: emails.find((e) => `CASE-${e.id}` === caseId), tracking: trackings.find((t) => `CASE-${t.id}` === caseId),
   });
   const rest = [...emails, ...trackings].filter((x) => !byCase.has(`CASE-${x.id}`));
-  const open = rest.filter((x) => !x.processed);
-  const upcoming = open.find((x) => ("thread_id" in x ? isReady(x, quotes) : x.available !== false));
+  // Por hora de llegada (no por id): el siguiente correo es el que llegó primero.
+  const open = rest.filter((x) => !x.processed).sort((a, b) => Date.parse(a.received_at) - Date.parse(b.received_at));
+  // Mientras un capítulo siga en curso (sin "Resumen del agente"), no adelantamos el siguiente correo: aún no le toca.
+  const enCurso = [...byCase.values()].some((evs) => evs.length > 0 && !evs.some(isSummary));
+  const upcoming = enCurso ? undefined : open.find((x) => ("thread_id" in x ? isReady(x, quotes) : x.available !== false));
   const ordered = [...rest.filter((x) => x.processed).map((x) => `CASE-${x.id}`), ...byCase.keys(), ...open.filter((x) => x === upcoming || x.id === id).map((x) => `CASE-${x.id}`)];
 
   const received = new Map(emails.map((e) => [`CASE-${e.id}`, Date.parse(e.received_at)]));
@@ -98,7 +101,9 @@ export function nextMove(file: CaseFile, state: AppState | null): Next {
   }
   const waiting = upcomingOf(file);
   if (waiting) return waiting.email
-    ? { group: "agent", who: "DailyPilot", what: file.quote ? "El cliente respondió. DailyPilot puede continuar." : "Llegó una solicitud nueva. DailyPilot puede atenderla.", short: file.quote ? "El cliente respondió" : "Solicitud nueva" }
+    ? waiting.email.known_sender === false
+      ? { group: "agent", who: "DailyPilot", what: "Llegó un correo de una dirección no registrada. DailyPilot debe revisarlo.", short: "Remitente no registrado" }
+      : { group: "agent", who: "DailyPilot", what: file.quote ? "El cliente respondió. DailyPilot puede continuar." : "Llegó una solicitud nueva. DailyPilot puede atenderla.", short: file.quote ? "El cliente respondió" : "Solicitud nueva" }
     : { group: "agent", who: "DailyPilot", what: "Llegó un aviso de tracking. DailyPilot puede revisarlo.", short: label(waiting.tracking!.event_type) };
 
   // El modelo cerró el caso sin actuar ni escalar: no debe quedarse esperando en silencio.

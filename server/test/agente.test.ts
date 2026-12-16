@@ -220,3 +220,44 @@ test("la dirección se corrige con los países aunque el modelo la capture mal; 
   assert.match(body, /Marítimo FCL 1x40HC/);
   assert.doesNotMatch(body, /CNSHA|MARITIMO|EXPORTACION/);
 });
+
+test("Zeniix simulado extrae los datos aunque el modelo los capture mal", async () => {
+  await correo("EML-001");
+  const cot = cotDe("EML-001");
+  // el modelo manda datos equivocados: LCL y sin modo
+  ejecutarTool("registrar_solicitud", { correo_id: "EML-002", modalidad: "LCL", razon: "test" }, "AGT-COT");
+  assert.equal(cot.modo, "MARITIMO");
+  assert.equal(cot.modalidad, "FCL");
+  assert.deepEqual(cot.contenedores, [{ tipo: "40HC", cantidad: 1 }]);
+  assert.equal(cot.peso_kg, 24500);
+  assert.deepEqual(cot.faltantes, []);
+});
+
+test("En paralelo: varios asuntos a la vez sin mezclar sus pasos", async () => {
+  await Promise.all([correo("EML-001"), correo("EML-004"), tracking("TRK-004"), correo("EML-008")]);
+  for (const ev of store.timeline) {
+    if (ev.case_id === "CASE-TRK-004") assert.equal(ev.actor === "AGT-SEG" || !!ev.actor?.startsWith("U-"), true, `${ev.id} ${ev.actor}`);
+    if (["CASE-EML-001", "CASE-EML-004", "CASE-EML-008"].includes(ev.case_id)) assert.notEqual(ev.actor, "AGT-SEG");
+  }
+  // cada caso cierra con su propio resumen
+  for (const c of ["CASE-EML-001", "CASE-EML-004", "CASE-EML-008", "CASE-TRK-004"])
+    assert.equal(store.timeline.filter((e) => e.case_id === c && e.data?.cierre).length, 1, c);
+  assert.equal(store.trabajando.size, 0);
+});
+
+test("Un mismo hilo se atiende en orden aunque lleguen juntos", async () => {
+  await Promise.all([correo("EML-001"), correo("EML-002")]);
+  const cot = cotDe("EML-001");
+  assert.equal(cot.id, cotDe("EML-002").id);
+  assert.equal(cot.estatus, "EN_APROBACION");
+});
+
+test("Demo con llegadas: todo llega, se atiende en paralelo y termina igual que la secuencial", async () => {
+  process.env.ARRIVAL_MS = "5"; process.env.APPROVE_MS = "5";
+  const { correrLlegadas } = await import("../agent/loop.js");
+  await correrLlegadas("replay", (id) => resolverAprobacion(id, "APROBAR", "demo"));
+  assert.equal(store.llegadas?.size, 14);   // 13 que llegan + EML-009 precargado
+  assert.equal(store.escalamientos.length, 7);
+  assert.equal([...store.cotizaciones.values()].filter((c) => c.estatus === "ACEPTADA").length, 2);
+  assert.equal(store.trabajando.size, 0);
+});

@@ -210,7 +210,9 @@ summary { cursor: pointer; }
 .chapter-body { display: grid; gap: 10px; padding: 2px 0 20px; }
 .chapter-body > .link { justify-self: start; }
 
-.step { position: relative; display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 12px; padding: 7px 0; animation: rise .35s ease-out; }
+.step { position: relative; display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 12px; padding: 7px 0; }
+.step.is-new, .sent.is-new { animation: appear .7s cubic-bezier(.2, .7, .2, 1) both; }
+.thinking { animation: fade .6s ease-out; }
 .step::before { content: ""; position: absolute; left: 0; top: 14px; width: 9px; height: 9px; border-radius: 50%; background: var(--tone, var(--live)); }
 .step:not(:last-child)::after { content: ""; position: absolute; left: 4px; top: 27px; bottom: -10px; width: 1px; background: var(--line); }
 .step-type { padding-left: 20px; }
@@ -227,7 +229,7 @@ summary { cursor: pointer; }
 .message { max-width: 620px; padding: 12px 14px; border-radius: 2px 10px 10px 10px; background: var(--sunken); overflow-wrap: anywhere; }
 .message h4 { margin: 2px 0 6px; font-size: 15px; }
 .message.is-mine { margin-left: auto; border-radius: 10px 2px 10px 10px; background: color-mix(in srgb, var(--live) 11%, transparent); }
-.sent { padding: 8px 0; animation: rise .35s ease-out; }.message .facts div { justify-content: flex-start; }
+.sent { padding: 8px 0; }.message .facts div { justify-content: flex-start; }
 .message .facts dt { flex: 0 0 150px; }
 .message .facts dd { text-align: left; }
 
@@ -267,6 +269,7 @@ td:first-child { white-space: nowrap; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes fade { from { opacity: 0; } }
+@keyframes appear { from { opacity: 0; transform: translateY(4px); } }
 @keyframes ping { 0% { opacity: .9; transform: scale(.8); } 70%, 100% { opacity: 0; transform: scale(1.9); } }
 @keyframes pulse { 0% { opacity: .6; transform: none; } 70%, 100% { opacity: 0; transform: scale(1.35); } }
 @keyframes spin { to { transform: rotate(1turn); } }
@@ -274,6 +277,16 @@ td:first-child { white-space: nowrap; }
 @keyframes breathe { 50% { opacity: .25; } }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Trabajo en escritorio: la página no se mueve; la lista de casos y la historia tienen cada una su propio scroll. */
+@media (min-width: 761px) {
+  .app:has(> .work) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  .app:has(> .work) > .bridge { flex: none; }
+  .app > .work { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; align-items: stretch; padding-bottom: 24px; }
+  .work > .queue, .work > main { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .work > .queue { align-content: start; padding-right: 6px; }
+  .work > main { scroll-padding-bottom: 24px; }
+}
 
 @media (max-width: 1080px) {
   .work { grid-template-columns: 270px minmax(0, 1fr); gap: 20px; padding: 20px 20px 48px; }

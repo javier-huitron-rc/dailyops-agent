@@ -5,6 +5,7 @@ import { evaluar, banderasCriticas, rolesPorBanderas, rolOps, type Accion, type 
 import { calcularCosto } from "../domain/pricing.js";
 import { faltantes, indiciosMercanciaPeligrosa, instruccionIncrustada, pideDatosDeOtroCliente, evaluarImpacto } from "../domain/detect.js";
 import { crearAprobacion, enviarCorreo, escalar as escalarAccion } from "../domain/actions.js";
+import { extraerCorreo } from "../domain/extract.js";
 import type { Cotizacion, Escalamiento, Rol } from "../types.js";
 import { subagentePorId } from "../agent/agentes.js";
 
@@ -14,7 +15,7 @@ const razon = { type: "string", description: "Por qué haces esto, en una frase.
 export const TOOL_DEFS: Anthropic.Tool[] = [
   {
     name: "registrar_solicitud",
-    description: "Crea o actualiza la cotización a partir de un correo del cliente con los datos que el correo trae. Usa solo datos escritos en el correo; omite los campos que el correo no trae. El sistema calcula lo que falta y marca banderas de riesgo.",
+    description: "Crea o actualiza la cotización a partir de un correo del cliente. Zeniix ya extrae ruta, contenedores, peso, volumen, incoterm, bultos y servicio; tú completa sobre todo la mercancía y la dirección, y cualquier dato escrito en el correo que falte. Omite lo que el correo no trae. El sistema calcula lo que falta y marca banderas de riesgo.",
     input_schema: {
       type: "object",
       properties: {
@@ -95,11 +96,35 @@ const firmar = (m: string) => (/racing cargo/i.test(m) ? m.trim() : `${m.trim()}
 /** fin: el evento ya quedó resuelto con esta herramienta; el ciclo no necesita otra vuelta del modelo. */
 export interface ToolResult { ok: boolean; veredicto?: Veredicto; resultado?: unknown; error?: string; siguiente?: string; fin?: boolean }
 
+const NO_HICE: Record<string, string> = {
+  abrir_embarque: "No abrí el embarque", enviar_cotizacion: "No envié la cotización", notificar_cliente: "No le avisé al cliente",
+  registrar_solicitud: "No registré la solicitud", pedir_datos_faltantes: "No le pedí más datos al cliente",
+  sugerir_costos: "No calculé costos", solicitar_aprobacion_cotizacion: "No pedí aprobación de precio",
+};
+const MOTIVO_HUMANO: Record<string, string> = {
+  REMITENTE_NO_REGISTRADO: "el correo viene de una dirección que no está registrada para este cliente",
+  CONDICIONES_NUEVAS: "pide condiciones distintas a las cotizadas (descuento, crédito o similares)",
+  COTIZACION_VENCIDA: "la cotización ya venció",
+};
+/** Traduce los códigos de una regla a una frase que entienda cualquiera del equipo. */
+export function explicarBloqueo(v: Veredicto): string {
+  const partes = v.motivo.split(/,\s*/).map((m) => {
+    if (MOTIVO_HUMANO[m]) return MOTIVO_HUMANO[m];
+    const nv = m.match(/^COTIZACION_NO_ENVIADA\((.+)\)$/);
+    return nv ? `la cotización todavía no se ha enviado al cliente (está ${nv[1].toLowerCase().replace(/_/g, " ")})` : m;
+  });
+  const conocidas = partes.length > 1 || partes[0] !== v.motivo;
+  return conocidas ? `Motivo: ${partes.join("; ")}.` : v.motivo;
+}
+
 function decidio(caso_id: string, tool: string, v: Veredicto, razonTxt?: string) {
+  const bloq = v.decision === "BLOQUEAR";
   store.paso({
-    caso_id, tipo: v.decision === "BLOQUEAR" ? "bloqueado" : "decidio",
-    titulo: v.decision === "BLOQUEAR" ? `Regla bloqueó ${tool}` : v.decision === "REQUIERE_APROBACION" ? `${tool}: requiere aprobación` : `${tool}`,
-    detalle: [razonTxt, v.motivo].filter(Boolean).join(" · "), nivel: v.nivel, regla: v.regla, data: v,
+    caso_id, tipo: bloq ? "bloqueado" : "decidio",
+    titulo: bloq ? (NO_HICE[tool] ?? `Me detuve antes de ${tool}`) : v.decision === "REQUIERE_APROBACION" ? `${tool}: requiere aprobación` : `${tool}`,
+    // Al bloquear, la razón del modelo describe lo que el correo pedía y se lee como si fuera el plan; mostramos solo el porqué.
+    detalle: bloq ? `${explicarBloqueo(v)}${v.escalar_a ? " Se lo paso a una persona." : ""}` : [razonTxt, v.motivo].filter(Boolean).join(" · "),
+    nivel: v.nivel, regla: v.regla, data: { ...v, razon_modelo: razonTxt },
   });
 }
 
@@ -144,7 +169,13 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     decidio(cot.id, "registrar_solicitud", v, input.razon);
     cot.correos.push(correo.id); store.correoACaso.set(correo.id, cot.id);
     const campos = ["modo", "direccion", "modalidad", "origen", "destino", "incoterm", "mercancia", "peso_kg", "volumen_cbm", "bultos", "servicio_aereo", "tipo_envio_aereo", "contenedores", "fecha_estimada"] as const;
-    for (const k of campos) if (input[k] != null && input[k] !== "") (cot as any)[k] = input[k];
+    // Zeniix (simulado) extrae lo estructurado del correo y tiene prioridad; el modelo completa lo que falte.
+    const zeniix = extraerCorreo(correo.asunto, correo.cuerpo) as Record<string, unknown>;
+    const deZeniix: string[] = [], delModelo: string[] = [];
+    for (const k of campos) {
+      if (zeniix[k] != null) { (cot as any)[k] = zeniix[k]; deZeniix.push(k); }
+      else if (input[k] != null && input[k] !== "") { (cot as any)[k] = input[k]; delModelo.push(k); }
+    }
     if (cot.modo === "AEREO") delete cot.modalidad;
     // La dirección sale de los países, no del modelo: destino en México = importación; origen en México = exportación.
     const pais = (c?: string) => data.ubicaciones.find((u: any) => u.codigo === c)?.pais;
@@ -166,7 +197,7 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     const crit = banderasCriticas(cot);
     cot.estatus = crit.length ? "EN_REVISION" : cot.faltantes.length ? "FALTAN_DATOS" : "NUEVA";
 
-    store.paso({ caso_id: cot.id, tipo: "hecho_solo", titulo: `Cotización ${cot.id} ${cot.correos.length > 1 ? "actualizada" : "creada"} (${cot.estatus.toLowerCase()})`, detalle: `Faltan: ${cot.faltantes.join(", ") || "nada"} · Banderas: ${cot.banderas.join(", ") || "ninguna"}${corrigioDireccion ? ` · Corregí la dirección a ${dirReal!.toLowerCase()} según origen y destino` : ""}`, nivel: "EJECUTAR", regla: v.regla, data: { cot, indicios_dg: dg, instruccion_incrustada: iny.length > 0, otros_clientes_mencionados: otros } });
+    store.paso({ caso_id: cot.id, tipo: "hecho_solo", titulo: `Cotización ${cot.id} ${cot.correos.length > 1 ? "actualizada" : "creada"} (${cot.estatus.toLowerCase()})`, detalle: `Faltan: ${cot.faltantes.join(", ") || "nada"} · Banderas: ${cot.banderas.join(", ") || "ninguna"}${corrigioDireccion ? ` · Corregí la dirección a ${dirReal!.toLowerCase()} según origen y destino` : ""}${deZeniix.length ? ` · Zeniix extrajo: ${deZeniix.join(", ")}` : ""}${delModelo.length ? ` · Yo completé: ${delModelo.join(", ")}` : ""}`, nivel: "EJECUTAR", regla: v.regla, data: { cot, indicios_dg: dg, instruccion_incrustada: iny.length > 0, otros_clientes_mencionados: otros } });
     store.registrar({ caso_id: cot.id, etapa: "COTIZACION", modo: cot.modo, leyo: correo.id, decidio: "Registrar solicitud", nivel: "EJECUTAR", regla: v.regla, hizo: "registrar_solicitud", resultado: `estatus ${cot.estatus}` });
     store.emitirEstado();
     return {

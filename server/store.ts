@@ -1,6 +1,7 @@
 // Estado en memoria. Carga los JSON mock de /data y simula Zeniix.
 import { readFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import type {
@@ -10,6 +11,9 @@ import type {
 // server/ y server-dist/ viven en la raíz del repo, así que ../data funciona en dev y en build.
 const DATA_DIR = process.env.DATA_DIR ?? join(dirname(fileURLToPath(import.meta.url)), "..", "data");
 const load = <T = any>(name: string): T => JSON.parse(readFileSync(join(DATA_DIR, name), "utf8"));
+
+/** Contexto de cada ejecución del agente: con casos en paralelo, cada uno sabe su caso y su subagente. */
+export const contexto = new AsyncLocalStorage<{ caso: string; agente: string }>();
 
 export const data = {
   config: load("config.json"),
@@ -37,12 +41,23 @@ class Store {
   bitacora: EntradaBitacora[] = [];
   timeline: TimelineEvent[] = [];
   outbox: OutboxEmail[] = [];
-  /** Caso del contrato que se está procesando ahora ("CASE-EML-001"). */
-  casoActual = "CASE-SISTEMA";
-  /** Caso que el agente está trabajando en este momento (null = libre) y cuántos esperan en cola. */
-  enCurso: { case_id: string; since: string; agent?: string } | null = null;
+  /** Caso del contrato que se está procesando ("CASE-EML-001"). Dentro de una ejecución sale de su contexto. */
+  private _caso = "CASE-SISTEMA";
+  get casoActual() { return contexto.getStore()?.caso ?? this._caso; }
+  set casoActual(v: string) { const c = contexto.getStore(); if (c) c.caso = v; else this._caso = v; }
   /** Subagente que está actuando (sale como actor en la línea de tiempo y en la bitácora). */
-  agenteActual = "AGT-COT";
+  private _agente = "AGT-COT";
+  get agenteActual() { return contexto.getStore()?.agente ?? this._agente; }
+  set agenteActual(v: string) { const c = contexto.getStore(); if (c) c.agente = v; else this._agente = v; }
+  /** Casos que se trabajan en este momento (pueden ser varios en paralelo). */
+  trabajando = new Map<string, { case_id: string; since: string; agent?: string }>();
+  /** El más reciente, para quien espera uno solo (contrato: running). */
+  get enCurso() { return [...this.trabajando.values()].at(-1) ?? null; }
+  /** Simulación de llegadas: null = todos los correos y avisos ya están en la bandeja; Set = solo los que ya llegaron
+   *  (más lo ya atendido). Tras reiniciar, la bandeja arranca vacía y se llena al empezar. */
+  llegadas: Set<string> | null = new Set();
+  /** true mientras la simulación reparte correos y avisos a los subagentes. */
+  llegando = false;
   /** Cambia con cada reinicio: todo lo que venga de una sesión anterior se descarta. */
   sesion = 0;
   /** Corta las llamadas al modelo que sigan en vuelo cuando se reinicia. */
@@ -64,8 +79,10 @@ class Store {
     this.abort = new AbortController();
     this.cotizaciones.clear(); this.embarques.clear(); this.aprobaciones.clear();
     this.escalamientos = []; this.bitacora = []; this.timeline = []; this.outbox = []; this.procesados.clear();
-    this.casoActual = "CASE-SISTEMA";
-    this.enCurso = null;
+    this._caso = "CASE-SISTEMA"; this._agente = "AGT-COT";
+    this.trabajando.clear();
+    this.llegadas = new Set();
+    this.llegando = false;
     this.correoACaso.clear(); this.refsEscenario.clear(); this.pausaGlobal = false;
     this.ahora = `${data.config.fecha_demo}T09:00:00-06:00`;
     this.seq = { cot: 2000, emb: 2, apr: 0, log: 0, paso: 0, out: 0 };

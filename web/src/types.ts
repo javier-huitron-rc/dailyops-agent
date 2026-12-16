@@ -3,6 +3,8 @@
 export type Email = {
   id: string; thread_id: string; from: string; to: string; subject: string; body: string;
   received_at: string; processed?: boolean;
+  /** false: la dirección no es contacto registrado de ningún cliente. */
+  known_sender?: boolean;
 };
 
 export type TrackingEvent = {
@@ -68,6 +70,10 @@ export type AppState = {
   quotes: Quote[]; shipments: Shipment[]; approvals: Approval[]; outbox: OutboxEmail[];
   metrics?: Metrics; escalations?: Escalation[]; paused?: boolean; sim_now?: string;
   running?: { case_id: string; since: string } | null; queued?: number;
+  /** Todos los casos en curso: los subagentes trabajan en paralelo. */
+  running_all?: { case_id: string; since: string; agent?: string }[];
+  /** Simulación de llegadas: los correos entran solos y el backend los reparte. */
+  arrivals?: { active: boolean; arrived?: number; pending?: number };
 };
 
 export type TimelineType =

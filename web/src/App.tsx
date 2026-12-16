@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { post, useAgent } from "./api";
-import { nextTask, useAgentStatus, type AgentStatus } from "./agent";
+import { isSummary, nextTask, useAgentStatus, type AgentStatus } from "./agent";
 import { listCases } from "./case";
 import { dateTime } from "./format";
 import { CaseView } from "./components/CaseView";
@@ -48,7 +48,9 @@ export default function App() {
   const toWork = cases?.filter((c) => c.group === "agent") ?? [];
 
   // Piloto automático: toma el siguiente asunto cuando el agente queda libre. Ante un error se apaga solo.
-  const available = connected && !paused ? nextTask(inbox, state) : null;
+  // Con la simulación de llegadas, el backend reparte el trabajo: el piloto del front no lanza nada.
+  const arrivals = !!state?.arrivals?.active;
+  const available = connected && !paused && !arrivals ? nextTask(inbox, state) : null;
   const task = autopilot && !playing && !working && !starting && !state?.queued ? available : null;
   const taskId = task?.id;
   useEffect(() => {
@@ -62,11 +64,27 @@ export default function App() {
   // Sin una elección de la persona: el caso en el que trabaja el agente, luego lo que hay que decidir, luego lo último.
   // `starting` responde al clic sin esperar el primer paso. Entre un caso y otro se queda el que acaba de terminar.
   const lastId = ownerOf(timeline.at(-1)?.case_id);
-  const activeId = working ? ownerOf(status.caseId) : starting ? ownerOf(`CASE-${starting}`) : null;
+  // Varios casos en paralelo: cada uno con su subagente. La pantalla se queda en uno hasta que lo cierre.
+  const runningAll = state?.running_all ?? [];
+  const liveAgent = new Map<string, string>();
+  for (const r of runningAll) { const o = ownerOf(r.case_id); if (o) liveAgent.set(o, r.agent === "AGT-SEG" ? "Agente de Seguimiento trabajando" : "Agente Cotizador trabajando"); }
+  const rawActive = working ? ownerOf(status.caseId) : starting ? ownerOf(`CASE-${starting}`) : null;
+  const sticky = useRef<string | null>(null);
+  const unfinished = (id: string | null) => {
+    if (!id) return false;
+    if (liveAgent.has(id)) return true;
+    const file = cases?.find((c) => c.id === id);
+    // Sigue abierto si alguno de sus capítulos tiene pasos y todavía no llega su resumen a la pantalla.
+    return !!file && [...file.caseIds].some((cid) => { const evs = timeline.filter((e) => e.case_id === cid); return evs.length > 0 && !evs.some(isSummary); });
+  };
+  if (!unfinished(sticky.current)) sticky.current = rawActive;
+  const activeId = working || liveAgent.size ? sticky.current ?? rawActive : rawActive;
   const shown = selected ?? (narrow ? null : activeId ?? (task ? lastId : null) ?? toDecide[0]?.id ?? lastId);
   const activeTitle = cases?.find((c) => c.id === activeId)?.title;
+  const parallelTitles = [...liveAgent.keys()].map((id) => cases?.find((c) => c.id === id)?.title).filter(Boolean);
   const banner: AgentStatus =
-    working ? { ...status, detail: activeTitle ?? status.detail }
+    liveAgent.size > 1 ? { ...status, mood: "working", headline: `Estoy atendiendo ${liveAgent.size} casos a la vez`, detail: parallelTitles.join(" · ") }
+    : working ? { ...status, detail: activeTitle ?? status.detail }
     : starting ? { ...status, mood: "working", phase: 0, headline: autopilot ? "Voy con el siguiente caso" : "Voy con este caso", detail: activeTitle ?? "", caseId: null }
     : task ? { ...status, mood: "working", phase: null, headline: timeline.length ? "Terminé con este caso" : "Voy con el primer caso", detail: `Sigue: ${cases?.find((c) => c.id === ownerOf(`CASE-${task.id}`))?.title ?? "otro caso"}`, caseId: null }
     : status.mood === "waiting" ? { ...status, headline: toDecide.length === 1 ? "Necesito tu decisión en un caso" : `Necesito tu decisión en ${toDecide.length} casos`, detail: "Ya dejé todo listo para que decidas." }
@@ -148,7 +166,7 @@ export default function App() {
           {connected && paused && <button className="btn btn-beam" onClick={() => attempt(() => post("/pause", { paused: false }))}>Reanudar</button>}
           {autopilot
             ? <button className="btn btn-ghost" onClick={() => setAutopilot(false)}>{working || task ? "Detener después de este" : "Dejar de avanzar solo"}</button>
-            : available && !working && !paused && <button className={`btn ${toDecide.length ? "btn-ghost" : "btn-beam"}`} onClick={() => { follow(); setAutopilot(true); }}>{timeline.length ? "Que DailyPilot siga" : "Que DailyPilot empiece"}</button>}
+            : (available || (!arrivals && (state?.arrivals?.pending ?? 0) > 0)) && !working && !paused && <button className={`btn ${toDecide.length ? "btn-ghost" : "btn-beam"}`} onClick={() => { follow(); setAutopilot(false); attempt(() => post("/run/demo", { auto_approve: false })); }}>{timeline.length ? "Que DailyPilot siga" : "Que DailyPilot empiece"}</button>}
           {toDecide.length > 0 && !(view === "trabajo" && toDecide.some((c) => c.id === shown)) && (
             <button className="btn btn-decide" onClick={() => open(toDecide[0].id)}>{toDecide.length === 1 ? "Decidir" : `Decidir (${toDecide.length})`}</button>
           )}
@@ -157,7 +175,7 @@ export default function App() {
 
       {view === "trabajo" && (
         <div className={`work${selected ? " has-selection" : ""}`}>
-          <Queue cases={cases} shown={shown} activeId={activeId} activity={banner.headline} onSelect={open} />
+          <Queue cases={cases} shown={shown} activeId={activeId} liveAgent={liveAgent} activity={liveAgent.size > 1 ? liveAgent.get(activeId ?? "") ?? status.headline : banner.headline} onSelect={open} />
           {/* Al interactuar con un caso se queda fijo, para que el agente no lo cambie a media decisión. */}
           <main className="panel" onPointerDown={() => shown && setSelected(shown)} onFocusCapture={() => shown && setSelected(shown)}>
             {shown ? (

@@ -1,5 +1,5 @@
 // Traduce el modelo interno (español) a los tipos de CONTRATO.md (inglés). El front solo ve esto.
-import { data, store, usuarioPorRol } from "../store.js";
+import { clientePorCorreo, data, store, usuarioPorRol } from "../store.js";
 import { resolverEmbarque } from "../tools/index.js";
 import type { Aprobacion, Cotizacion, Embarque, Rol } from "../types.js";
 
@@ -24,6 +24,8 @@ function hiloDe(c: any): string {
 export const emailDTO = (c: any) => ({
   id: c.id, thread_id: hiloDe(c), from: c.de, to: c.para, subject: resolverTexto(c.asunto), body: c.cuerpo,
   received_at: c.recibido, processed: store.procesados.has(c.id),
+  // false = la dirección no es un contacto registrado de ningún cliente (el front no debe titularlo "El cliente respondió").
+  known_sender: !!clientePorCorreo(c.de),
 });
 
 const TIPO_TRACKING: Record<string, string> = {
@@ -133,11 +135,16 @@ export function stateDTO() {
     paused: store.pausaGlobal,                 // extra
     sim_now: store.ahora,                      // extra
     running: store.enCurso,                    // extra: caso que el agente trabaja ahora ({ case_id, since }) o null
+    running_all: [...store.trabajando.values()], // extra: todos los casos en curso (los subagentes trabajan en paralelo)
+    arrivals: { active: store.llegando, arrived: store.llegadas?.size ?? 0, pending: porLlegar() }, // extra: simulación de llegadas
     queued: store.enCola,                      // extra: eventos en cola, incluido el que corre
   };
 }
 
+/** Con la simulación de llegadas activa, la bandeja solo muestra lo que ya llegó. */
+const llego = (id: string) => !store.llegadas || store.llegadas.has(id) || store.procesados.has(id);
+const porLlegar = () => [...data.correos, ...data.tracking].filter((x) => !llego(x.id)).length;
 export const inboxDTO = () => ({
-  emails: data.correos.map(emailDTO),
-  tracking: data.tracking.map(trackingDTO),
+  emails: data.correos.filter((c) => llego(c.id)).map(emailDTO),
+  tracking: data.tracking.map(trackingDTO).filter((t) => llego(t.id)),
 });
