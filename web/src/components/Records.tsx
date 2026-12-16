@@ -15,7 +15,7 @@ function originalPrice(quoteId: string, timeline: TimelineEvent[]) {
   return ev?.data?.precio_sugerido_usd as number | undefined;
 }
 
-function Price({ quote, timeline }: { quote: Quote; timeline: TimelineEvent[] }) {
+export function Price({ quote, timeline }: { quote: Quote; timeline: TimelineEvent[] }) {
   if (!quote.suggested_costs) return <span className="muted">Sin precio</span>;
   const { approval } = quote;
   const current = quote.suggested_costs.suggested_sell_usd;
@@ -35,7 +35,7 @@ function Price({ quote, timeline }: { quote: Quote; timeline: TimelineEvent[] })
   );
 }
 
-export function Quotes({ items, timeline }: { items: Quote[]; timeline: TimelineEvent[] }) {
+export function Quotes({ items, timeline, onOpen }: { items: Quote[]; timeline: TimelineEvent[]; onOpen: (id: string) => void }) {
   if (!items.length) return <p className="empty">Aún no hay cotizaciones.</p>;
   return (
     <div className="table-wrap">
@@ -44,7 +44,7 @@ export function Quotes({ items, timeline }: { items: Quote[]; timeline: Timeline
         <tbody>
           {[...items].reverse().map((q) => (
             <tr key={q.id}>
-              <td><strong>{q.id}</strong><br /><span className="small muted">{q.client_id === "PROSPECTO" ? "Prospecto" : q.client_id}</span></td>
+              <td><button className="link record" onClick={() => onOpen(q.id)}>{q.id}</button><br /><span className="small muted">{q.client_id === "PROSPECTO" ? "Prospecto" : q.client_id}</span></td>
               <td><Route from={q.origin} to={q.destination} /><br /><span className="small muted">{q.mode === "aereo" ? "Aéreo" : "Marítimo"}{q.incoterm && ` · ${q.incoterm}`}</span></td>
               <td>{q.commodity ?? "Sin descripción"}<br /><span className="small muted">{[q.equipment, q.chargeable_kg && `${q.chargeable_kg} kg cobrables`].filter(Boolean).join(" · ")}</span></td>
               <td>
@@ -61,7 +61,7 @@ export function Quotes({ items, timeline }: { items: Quote[]; timeline: Timeline
   );
 }
 
-export function Shipments({ items }: { items: Shipment[] }) {
+export function Shipments({ items, onOpen }: { items: Shipment[]; onOpen: (id: string) => void }) {
   if (!items.length) return <p className="empty">Aún no hay embarques.</p>;
   return (
     <div className="table-wrap">
@@ -70,7 +70,7 @@ export function Shipments({ items }: { items: Shipment[] }) {
         <tbody>
           {[...items].reverse().map((s) => (
             <tr key={s.id}>
-              <td><strong>{s.id}</strong><br /><span className="small muted">{s.quote_id}</span></td>
+              <td><button className="link record" onClick={() => onOpen(s.id)}>{s.id}</button><br /><span className="small muted">{s.quote_id}</span></td>
               <td><Route from={s.origin} to={s.destination} /><br /><span className="small muted">{s.equipment}</span></td>
               <td>{s.carrier}<br /><span className="small muted">{[s.vessel, s.voyage].filter(Boolean).join(" · ")}</span></td>
               <td>{date(s.eta)}<br /><span className="small muted">Compromiso: {date(s.promised_delivery_date)}</span></td>

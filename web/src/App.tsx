@@ -3,6 +3,7 @@ import { post, useAgent } from "./api";
 import { caseTitle, nextTask, useAgentStatus } from "./agent";
 import { dateTime } from "./format";
 import { Activity } from "./components/Activity";
+import { CaseView } from "./components/CaseView";
 import { Cockpit } from "./components/Cockpit";
 import { Decisions, type Decision } from "./components/Decisions";
 import { InboxPanel } from "./components/InboxPanel";
@@ -78,9 +79,9 @@ export default function App() {
   function showAll() { setSelected(null); setTab("actividad"); }
   function select(id: string) {
     setSelected(id);
-    setTab("actividad");
     // En pantallas angostas el detalle queda debajo de la bandeja.
     if (window.matchMedia("(max-width: 760px)").matches) requestAnimationFrame(() => main.current?.scrollIntoView());
+    else window.scrollTo({ top: 0 });
   }
   function openCase(caseId: string) {
     if (caseId.startsWith("CASE-RELOJ")) showAll(); else select(caseId.replace(/^CASE-/, ""));
@@ -140,14 +141,21 @@ export default function App() {
         <main className="panel" ref={main}>
           <nav className="tabs" aria-label="Vistas">
             {tabs.map(([id, text, n]) => (
-              <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{text}{n ? <span className="muted"> {n}</span> : null}</button>
+              <button key={id} aria-current={!selected && tab === id ? "page" : undefined} onClick={() => { setSelected(null); setTab(id); }}>{text}{n ? <span className="muted"> {n}</span> : null}</button>
             ))}
           </nav>
-          {tab === "actividad" && <Activity timeline={timeline} inbox={inbox} approvals={approvals} status={status} selected={selected} onClear={() => setSelected(null)} />}
-          {tab === "cotizaciones" && <Quotes items={state?.quotes ?? []} timeline={timeline} />}
-          {tab === "embarques" && <Shipments items={state?.shipments ?? []} />}
-          {tab === "bitacora" && <AuditLog items={audit} />}
-          {tab === "correos" && <Outbox items={state?.outbox ?? []} />}
+          {selected ? (
+            <CaseView key={selected} id={selected} inbox={inbox} state={state} timeline={timeline} status={status} disabled={!connected || starting.size > 0}
+              backTo={tabs.find(([t]) => t === tab)![1]} onBack={() => setSelected(null)} onRun={start} />
+          ) : (
+            <>
+              {tab === "actividad" && <Activity timeline={timeline} inbox={inbox} approvals={approvals} status={status} onOpen={select} />}
+              {tab === "cotizaciones" && <Quotes items={state?.quotes ?? []} timeline={timeline} onOpen={select} />}
+              {tab === "embarques" && <Shipments items={state?.shipments ?? []} onOpen={select} />}
+              {tab === "correos" && <Outbox items={state?.outbox ?? []} />}
+              {tab === "bitacora" && <AuditLog items={audit} />}
+            </>
+          )}
         </main>
         <Decisions state={state} inbox={inbox} timeline={timeline} onDecide={decide} onOpen={openCase} />
       </div>
