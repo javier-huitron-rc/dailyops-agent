@@ -1,8 +1,7 @@
 // API de DailyPilot según CONTRATO.md. Base: http://localhost:3001/api
 import express, { type Request, type Response } from "express";
-import Anthropic from "@anthropic-ai/sdk";
 import { data, store, bus } from "./store.js";
-import { encolar, precargar, modoAgente, correrDemo, casoDe, type EventoEntrada } from "./agent/loop.js";
+import { encolar, precargar, modoAgente, correrDemo, casoDe, crearCliente, proveedor, modelo, type EventoEntrada } from "./agent/loop.js";
 import { resolverAprobacion } from "./domain/actions.js";
 import { resolverEmbarque } from "./tools/index.js";
 import { approvalDTO, inboxDTO, stateDTO } from "./api/dto.js";
@@ -11,7 +10,7 @@ const app = express();
 app.use(express.json());
 
 const PORT = Number(process.env.PORT ?? 3001);
-const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
+const MODEL = modelo();
 const error = (res: Response, code: number, msg: string) => res.status(code).json({ error: msg });
 
 precargar();
@@ -25,7 +24,7 @@ function lanzar(ev: EventoEntrada) {
 }
 
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, mode: modoAgente(), model: MODEL, hasKey: Boolean(process.env.ANTHROPIC_API_KEY) });
+  res.json({ ok: true, mode: modoAgente(), provider: proveedor(), model: MODEL, hasKey: Boolean(process.env.ANTHROPIC_API_KEY) });
 });
 
 app.get("/api/inbox", (_req, res) => { res.json(inboxDTO()); });
@@ -104,12 +103,11 @@ app.get("/api/events", (req, res) => {
   req.on("close", () => { clearInterval(ping); if (pendiente) clearTimeout(pendiente); bus.off("paso", onPaso); bus.off("estado", onEstado); bus.off("reset", onReset); });
 });
 
-// Una sola llamada a Claude para comprobar que la llave y el modelo funcionan.
+// Una sola llamada al modelo (Claude u Ollama local) para comprobar que responde.
 app.get("/api/ping-claude", async (_req, res) => {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return error(res, 500, "Falta ANTHROPIC_API_KEY. Copia .env.example a .env, agrega tu llave y reinicia npm run dev.");
+  if (modoAgente() !== "live") return error(res, 500, "No hay modelo configurado: pon ANTHROPIC_API_KEY (Claude) o ANTHROPIC_BASE_URL=http://localhost:11434 (Ollama) en .env y reinicia.");
   try {
-    const msg = await new Anthropic({ apiKey }).messages.create({ model: MODEL, max_tokens: 100, messages: [{ role: "user", content: "Responde solo: 'pong desde Claude'." }] });
+    const msg = await crearCliente().messages.create({ model: MODEL, max_tokens: 100, messages: [{ role: "user", content: "Responde solo: 'pong desde Claude'." }] });
     const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
     res.json({ ok: true, model: msg.model, text });
   } catch (err) {
@@ -118,5 +116,5 @@ app.get("/api/ping-claude", async (_req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`API lista en http://localhost:${PORT} · modo ${modoAgente()} · modelo ${MODEL}`);
+  console.log(`API lista en http://localhost:${PORT} · modo ${modoAgente()} · ${modoAgente() === "live" ? `${proveedor()} · modelo ${MODEL}` : "guion replay (sin modelo)"}`);
 });
