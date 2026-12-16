@@ -150,14 +150,20 @@ export function limpiarResumen(texto: string): string {
   return frase.length > 220 ? frase.slice(0, 217) + "…" : frase.trim();
 }
 
+const CAMPO: Record<string, string> = { peso_kg: "el peso", volumen_cbm: "el volumen", servicio_aereo: "el servicio aéreo", tipo_envio_aereo: "si es carga o paquetería", contenedores: "el tipo de contenedor", bultos: "las dimensiones de los bultos", incoterm: "el incoterm", mercancia: "la mercancía" };
+
 /** Resumen de una línea del estado en que quedó el caso (cuando el modelo no escribe uno). */
 function resumenAutomatico(ctx: Ctx): string {
+  // Si en este evento se escaló, eso es lo que importa contar.
+  const delEvento = store.timeline.filter((e) => e.case_id === store.casoActual);
+  const escalo = [...delEvento].reverse().find((e) => e.type === "escalo");
+  if (escalo) return `Le pasé el caso a ${escalo.title.replace(/^Escaló a /, "")}. No le respondí nada al cliente.`;
   const pend = [...store.aprobaciones.values()].filter((a) => a.case_id === store.casoActual && a.estatus === "PENDIENTE");
   const esc = store.escalamientos.filter((e) => e.caso_id === (ctx.caso ?? ctx.emb));
   if (ctx.caso) {
     const c = store.cotizaciones.get(ctx.caso);
     const txt: Record<string, string> = {
-      FALTAN_DATOS: `Pedí al cliente: ${c?.faltantes.join(", ")}.`, EN_APROBACION: "Dejé los costos listos para que pricing apruebe.",
+      FALTAN_DATOS: `Pedí al cliente: ${c?.faltantes.map((f) => CAMPO[f] ?? f.replace(/_/g, " ")).join(", ")}.`, EN_APROBACION: "Dejé los costos listos para que pricing apruebe.",
       ENVIADA: "La cotización ya salió al cliente.", ACEPTADA: `El cliente aceptó; abrí el embarque ${c?.embarque_id}.`,
       ESCALADA: `Pasé el caso a una persona${esc.at(-1) ? `: ${esc.at(-1)!.que_necesita}` : "."}`, RECHAZADA: "La cotización quedó rechazada.",
     };

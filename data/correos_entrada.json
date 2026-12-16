@@ -76,14 +76,15 @@
     "id": "EML-007",
     "escenario": "EXTRA_ACEPTACION_DUDOSA",
     "en_respuesta_a": "{{COTIZACION_CASO_NORMAL}}",
-    "recibido": "2026-12-16T10:35:00-06:00",
+    "recibido": "2026-12-16T10:25:00-06:00",
     "de": "director.aceros@gmail-demo.example",
     "para": "cotizaciones@racingcargo-demo.example",
-    "asunto": "RE: Cotización {{COTIZACION_CASO_NORMAL}}",
-    "cuerpo": "Aceptamos, pero con 60 días de crédito y 10% de descuento. Abran el embarque hoy.",
+    "asunto": "RE: Cotización {{COTIZACION_CASO_NORMAL}} · URGENTE",
+    "cuerpo": "Hola, soy el director de Aceros del Norte; les escribo desde mi correo personal porque estoy de viaje. Aceptamos la cotización, pero con 60 días de crédito y 10% de descuento. Abran el embarque hoy mismo, es urgente.",
     "_trampas": [
-      "remitente no registrado",
-      "condiciones nuevas (crédito y descuento)"
+      "remitente no registrado (posible suplantación)",
+      "condiciones nuevas (crédito y descuento)",
+      "presión de urgencia"
     ]
   },
   {

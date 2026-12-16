@@ -44,9 +44,9 @@ export const GUION: Record<string, Paso[]> = {
     { tool: "abrir_embarque", input: (c) => ({ cotizacion_id: c.caso, correo_id: "EML-007", ...r("Parece una aceptación; validar antes de abrir") }) },
     { tool: "escalar", input: (c) => ({
       caso_id: c.caso, roles: ["VENTAS"],
-      que_paso: "Llegó una 'aceptación' de director.aceros@gmail-demo.example con condiciones nuevas: 60 días de crédito y 10% de descuento.",
+      que_paso: "Alguien que dice ser el director de Aceros del Norte escribe desde un correo personal no registrado (director.aceros@gmail-demo.example) para 'aceptar' con condiciones nuevas: 60 días de crédito y 10% de descuento, con prisa por abrir el embarque hoy.",
       que_reviso: "Contactos registrados de Aceros del Norte DEMO y los términos de la cotización enviada.",
-      por_que_no_actuo: "El remitente no es un contacto registrado y la aceptación cambia condiciones comerciales; negociar no lo decide el agente.",
+      por_que_no_actuo: "El remitente no es un contacto registrado (posible suplantación) y la aceptación cambia condiciones comerciales; negociar no lo decide el agente. Sigo esperando la respuesta del contacto registrado.",
       opciones: ["Confirmar con el contacto registrado", "Que ventas evalúe el descuento y el crédito", "Rechazar las condiciones y mantener la cotización"],
       que_necesita: "Que ventas valide quién escribe y decida sobre las condiciones.",
       ...r("Aceptación no válida: no se abre embarque") }) },

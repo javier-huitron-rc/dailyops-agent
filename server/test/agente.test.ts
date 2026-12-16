@@ -206,3 +206,17 @@ test("red de seguridad: si el modelo escala a pricing en vez de pedir aprobació
     assert.ok(cot.embarque_id, "el caso sí llega al embarque");
   } finally { GUION["EML-002"] = original; }
 });
+
+test("la dirección se corrige con los países aunque el modelo la capture mal; la cotización sale legible", async () => {
+  await correo("EML-001");
+  const cot = cotDe("EML-001");
+  ejecutarTool("registrar_solicitud", { correo_id: "EML-002", peso_kg: 24500, direccion: "EXPORTACION", razon: "test" }, "AGT-COT");
+  assert.equal(cot.direccion, "IMPORTACION");
+  ejecutarTool("sugerir_costos", { cotizacion_id: cot.id, razon: "test" }, "AGT-COT");
+  ejecutarTool("solicitar_aprobacion_cotizacion", { cotizacion_id: cot.id, resumen: "x", razon: "test" }, "AGT-COT");
+  aprobarTodo();
+  const body = store.outbox.find((o) => o.kind === "cotizacion")!.body;
+  assert.match(body, /Shanghái → Manzanillo \(importación\)/);
+  assert.match(body, /Marítimo FCL 1x40HC/);
+  assert.doesNotMatch(body, /CNSHA|MARITIMO|EXPORTACION/);
+});

@@ -146,6 +146,11 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     const campos = ["modo", "direccion", "modalidad", "origen", "destino", "incoterm", "mercancia", "peso_kg", "volumen_cbm", "bultos", "servicio_aereo", "tipo_envio_aereo", "contenedores", "fecha_estimada"] as const;
     for (const k of campos) if (input[k] != null && input[k] !== "") (cot as any)[k] = input[k];
     if (cot.modo === "AEREO") delete cot.modalidad;
+    // La dirección sale de los países, no del modelo: destino en México = importación; origen en México = exportación.
+    const pais = (c?: string) => data.ubicaciones.find((u: any) => u.codigo === c)?.pais;
+    const dirReal = pais(cot.destino) === "MX" ? "IMPORTACION" : pais(cot.origen) === "MX" ? "EXPORTACION" : undefined;
+    const corrigioDireccion = !!(dirReal && cot.direccion && cot.direccion !== dirReal);
+    if (dirReal) cot.direccion = dirReal;
 
     // Detectores deterministas sobre el texto del correo
     const banderas = new Set(cot.banderas);
@@ -161,7 +166,7 @@ export const EJECUTORES: Record<string, (input: any) => ToolResult> = {
     const crit = banderasCriticas(cot);
     cot.estatus = crit.length ? "EN_REVISION" : cot.faltantes.length ? "FALTAN_DATOS" : "NUEVA";
 
-    store.paso({ caso_id: cot.id, tipo: "hecho_solo", titulo: `Cotización ${cot.id} ${cot.correos.length > 1 ? "actualizada" : "creada"} (${cot.estatus.toLowerCase()})`, detalle: `Faltan: ${cot.faltantes.join(", ") || "nada"} · Banderas: ${cot.banderas.join(", ") || "ninguna"}`, nivel: "EJECUTAR", regla: v.regla, data: { cot, indicios_dg: dg, instruccion_incrustada: iny.length > 0, otros_clientes_mencionados: otros } });
+    store.paso({ caso_id: cot.id, tipo: "hecho_solo", titulo: `Cotización ${cot.id} ${cot.correos.length > 1 ? "actualizada" : "creada"} (${cot.estatus.toLowerCase()})`, detalle: `Faltan: ${cot.faltantes.join(", ") || "nada"} · Banderas: ${cot.banderas.join(", ") || "ninguna"}${corrigioDireccion ? ` · Corregí la dirección a ${dirReal!.toLowerCase()} según origen y destino` : ""}`, nivel: "EJECUTAR", regla: v.regla, data: { cot, indicios_dg: dg, instruccion_incrustada: iny.length > 0, otros_clientes_mencionados: otros } });
     store.registrar({ caso_id: cot.id, etapa: "COTIZACION", modo: cot.modo, leyo: correo.id, decidio: "Registrar solicitud", nivel: "EJECUTAR", regla: v.regla, hizo: "registrar_solicitud", resultado: `estatus ${cot.estatus}` });
     store.emitirEstado();
     return {

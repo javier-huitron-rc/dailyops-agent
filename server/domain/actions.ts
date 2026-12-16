@@ -80,14 +80,22 @@ export function resolverAprobacion(id: string, decision: "APROBAR" | "RECHAZAR",
 export function enviarCotizacion(cot: Cotizacion, aprobo: string) {
   const c = cot.costo!;
   const cli = clientePorId(cot.cliente_id);
+  const lugar = (code?: string) => data.ubicaciones.find((u: any) => u.codigo === code)?.nombre ?? code;
+  const servicio = cot.modo === "AEREO"
+    ? `Aéreo${cot.servicio_aereo ? ` ${cot.servicio_aereo}` : ""}${cot.bultos ? `, ${cot.bultos.reduce((s, b) => s + b.cantidad, 0)} bultos` : ""}`
+    : `Marítimo ${cot.modalidad ?? ""}${cot.contenedores?.length ? ` ${cot.contenedores.map((k) => `${k.cantidad}x${k.tipo}`).join(" + ")}` : ""}`.trim();
+  const fecha = new Date(`${c.vigencia_hasta}T12:00:00-06:00`).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" });
   const body = [
-    `Estimado cliente, le compartimos su cotización ${cot.id}:`,
-    `Ruta: ${cot.origen} → ${cot.destino} (${cot.modo}${cot.modalidad ? " " + cot.modalidad : ""}, ${cot.direccion}, ${cot.incoterm})`,
+    `Estimado cliente, le compartimos su cotización ${cot.id}.`,
+    "",
+    `Ruta: ${lugar(cot.origen)} → ${lugar(cot.destino)} (${cot.direccion === "IMPORTACION" ? "importación" : "exportación"})`,
+    `Servicio: ${servicio}, incoterm ${cot.incoterm}`,
     c.peso_cobrable_kg ? `Peso cobrable: ${c.peso_cobrable_kg} kg` : null,
-    `Precio total: USD ${c.precio_sugerido_usd.toLocaleString("en-US")}`,
-    `Vigencia: hasta ${c.vigencia_hasta}`,
+    `Precio total: USD ${c.precio_sugerido_usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+    `Vigencia: hasta el ${fecha}`,
+    "",
     "Equipo Racing Cargo",
-  ].filter(Boolean).join("\n");
+  ].filter((l) => l !== null).join("\n");
   const out = enviarCorreo(cot.id, cli?.contactos_registrados[0].correo ?? cot.contacto, `Cotización ${cot.id}`, body, "cotizacion");
   cot.estatus = "ENVIADA";
   cot.enviada_real_ms = Date.now();
