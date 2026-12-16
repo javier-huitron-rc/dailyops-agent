@@ -39,6 +39,9 @@ class Store {
   outbox: OutboxEmail[] = [];
   /** Caso del contrato que se está procesando ahora ("CASE-EML-001"). */
   casoActual = "CASE-SISTEMA";
+  /** Caso que el agente está trabajando en este momento (null = libre) y cuántos esperan en cola. */
+  enCurso: { case_id: string; since: string } | null = null;
+  enCola = 0;
   correoACaso = new Map<string, string>();         // EML-001 -> COT-2026-2001
   refsEscenario = new Map<string, { cotizacion?: string; embarque?: string }>();
   procesados = new Set<string>();                  // EML-/TRK- ya procesados
@@ -53,6 +56,7 @@ class Store {
     this.cotizaciones.clear(); this.embarques.clear(); this.aprobaciones.clear();
     this.escalamientos = []; this.bitacora = []; this.timeline = []; this.outbox = []; this.procesados.clear();
     this.casoActual = "CASE-SISTEMA";
+    this.enCurso = null;
     this.correoACaso.clear(); this.refsEscenario.clear(); this.pausaGlobal = false;
     this.ahora = `${data.config.fecha_demo}T09:00:00-06:00`;
     this.seq = { cot: 2000, emb: 2, apr: 0, log: 0, paso: 0, out: 0 };

@@ -44,4 +44,8 @@ data/               mock: clientes, tarifas, histórico (52), correos EML-001..0
 - Reglas aéreas (confirmadas con el equipo de aéreo): cualquier retraso aéreo se notifica al momento y escala a operaciones con 12 h para investigar (`escalations[].vence`); offload, split y cambio de destino siempre escalan; la cotización aérea vale hasta el día siguiente; comparables por ruta + rango de peso + servicio (STD/FLASH/NFO); factor volumétrico 6000 en carga y 5000 en paquetería; recargos sobre el peso cobrable.
 - `TimelineEvent.data` trae `nivel` (autonomía) y `regla` (qué regla aplicó) para mostrarlos en la tarjeta.
 - Campos extra (no rompen el contrato): `Quote.flags`, `Quote.shipment_id`, `Quote.air_service`, `Quote.air_shipment_type`, `suggested_costs.breakdown_usd` y `valid_until`, `TrackingEvent.available`, y en `/state`: `metrics`, `escalations`, `paused`, `sim_now`. SSE también manda `event: reset`.
+- **Cierre de caso:** al terminar cada evento el agente emite un `TimelineEvent` `decidio` con título `"Resumen del agente"` y `data.cierre: true` (en live y en replay). Es la señal de "terminé".
+- **Agente ocupado:** `/state` trae `running` (`{ case_id, since }` o `null`) y `queued` (eventos en cola, incluido el que corre). Llega por SSE en `event: state`.
+- **Encabezado:** `GET /api/health` trae `provider_label` listo para mostrar: "Modo guion", "Con qwen3:8b (local)" o "Con Claude (…)".
+- **Errores del modelo:** si Ollama está cerrado o falta el modelo, el evento `error` trae un mensaje accionable en `detail`.
 - Endpoints extra: `POST /api/run/clock { hours }` (revisión periódica), `POST /api/pause { quote_id?, paused }`, `GET /api/audit-log` (bitácora), `GET /api/ping-claude`.

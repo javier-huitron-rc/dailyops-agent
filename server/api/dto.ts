@@ -132,6 +132,8 @@ export function stateDTO() {
     escalations: store.escalamientos,          // extra
     paused: store.pausaGlobal,                 // extra
     sim_now: store.ahora,                      // extra
+    running: store.enCurso,                    // extra: caso que el agente trabaja ahora ({ case_id, since }) o null
+    queued: store.enCola,                      // extra: eventos en cola, incluido el que corre
   };
 }
 

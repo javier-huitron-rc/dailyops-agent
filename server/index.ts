@@ -1,7 +1,7 @@
 // API de DailyPilot según CONTRATO.md. Base: http://localhost:3001/api
 import express, { type Request, type Response } from "express";
 import { data, store, bus } from "./store.js";
-import { encolar, precargar, modoAgente, correrDemo, casoDe, crearCliente, proveedor, modelo, type EventoEntrada } from "./agent/loop.js";
+import { encolar, precargar, modoAgente, correrDemo, casoDe, crearCliente, proveedor, modelo, esLocal, type EventoEntrada } from "./agent/loop.js";
 import { resolverAprobacion } from "./domain/actions.js";
 import { resolverEmbarque } from "./tools/index.js";
 import { approvalDTO, inboxDTO, stateDTO } from "./api/dto.js";
@@ -24,7 +24,12 @@ function lanzar(ev: EventoEntrada) {
 }
 
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, mode: modoAgente(), provider: proveedor(), model: MODEL, hasKey: Boolean(process.env.ANTHROPIC_API_KEY) });
+  const local = esLocal();
+  res.json({
+    ok: true, mode: modoAgente(), provider: proveedor(), model: MODEL, hasKey: Boolean(process.env.ANTHROPIC_API_KEY),
+    // extra: texto listo para el encabezado del front
+    provider_label: modoAgente() !== "live" ? "Modo guion" : local ? `Con ${MODEL} (local)` : `Con Claude (${MODEL})`,
+  });
 });
 
 app.get("/api/inbox", (_req, res) => { res.json(inboxDTO()); });

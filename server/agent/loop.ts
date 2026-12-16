@@ -13,12 +13,14 @@ import type { Rol } from "../types.js";
 export type Modo = "live" | "replay";
 export type EventoEntrada = { tipo: "correo"; id: string } | { tipo: "tracking"; id: string } | { tipo: "reloj"; horas?: number };
 
-const MODEL = process.env.ANTHROPIC_MODEL || (process.env.ANTHROPIC_BASE_URL ? "qwen3:8b" : "claude-sonnet-5-5");
+/** Modelo local (Ollama u otro servidor compatible) cuando ANTHROPIC_BASE_URL no es de Anthropic. */
+export const esLocal = () => !!process.env.ANTHROPIC_BASE_URL && !/anthropic\.com/i.test(process.env.ANTHROPIC_BASE_URL);
+const MODEL = process.env.ANTHROPIC_MODEL || (esLocal() ? "qwen3:8b" : "claude-sonnet-5-5");
 /** Cliente compatible con la API de Mensajes de Anthropic: Claude, u Ollama local si hay ANTHROPIC_BASE_URL. */
 export function crearCliente() {
-  return new Anthropic({ baseURL: process.env.ANTHROPIC_BASE_URL || undefined, apiKey: process.env.ANTHROPIC_API_KEY || "ollama", timeout: 5 * 60 * 1000 });
+  return new Anthropic({ baseURL: process.env.ANTHROPIC_BASE_URL || undefined, apiKey: process.env.ANTHROPIC_API_KEY || (esLocal() ? "ollama" : undefined), timeout: 5 * 60 * 1000 });
 }
-export const proveedor = () => (process.env.ANTHROPIC_BASE_URL ? `local (${process.env.ANTHROPIC_BASE_URL})` : "claude");
+export const proveedor = () => (esLocal() ? `local (${process.env.ANTHROPIC_BASE_URL})` : "claude");
 export const modelo = () => MODEL;
 const MAX_TURNOS = 8;
 let client: Anthropic | null = null;
@@ -27,13 +29,15 @@ export function modoAgente(): Modo {
   const m = (process.env.AGENT_MODE ?? "").toLowerCase();
   if (m === "live") return "live";
   if (m === "replay" || m === "guion") return "replay";
-  return process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_BASE_URL ? "live" : "replay";
+  return process.env.ANTHROPIC_API_KEY || esLocal() ? "live" : "replay";
 }
 
 // Cola: un evento a la vez, para que la línea de tiempo sea legible y el estado consistente.
 let cola: Promise<unknown> = Promise.resolve();
 export function encolar(ev: EventoEntrada, modo: Modo = modoAgente()) {
-  const p = cola.then(() => procesarEvento(ev, modo));
+  store.enCola++;
+  store.emitirEstado();
+  const p = cola.then(() => procesarEvento(ev, modo)).finally(() => { store.enCola--; store.emitirEstado(); });
   cola = p.catch(() => undefined);
   return p;
 }
@@ -61,13 +65,28 @@ const sinPistas = (o: any) => Object.fromEntries(Object.entries(o).filter(([k]) 
 
 async function procesarEvento(ev: EventoEntrada, modo: Modo) {
   store.casoActual = casoDe(ev);
+  store.enCurso = { case_id: store.casoActual, since: new Date().toISOString() };
+  store.emitirEstado();
   try {
     return await procesarEventoInterno(ev, modo);
   } catch (e: any) {
-    store.paso({ caso_id: "id" in ev ? ev.id : "RELOJ", tipo: "error", titulo: "Error al procesar", detalle: e.message });
-    store.emitirEstado();
+    store.paso({ caso_id: "id" in ev ? ev.id : "RELOJ", tipo: "error", titulo: "Error al procesar", detalle: mensajeError(e) });
     throw e;
+  } finally {
+    store.enCurso = null;
+    store.emitirEstado();
   }
+}
+
+/** Traduce errores del modelo (Claude u Ollama local) a algo accionable para la pantalla. */
+export function mensajeError(e: any): string {
+  const msg = String(e?.message ?? e);
+  if (esLocal()) {
+    if (/ECONNREFUSED|Connection error|fetch failed|connect/i.test(msg)) return `No pude conectar con el modelo local en ${process.env.ANTHROPIC_BASE_URL}. Abre la app de Ollama y vuelve a intentar.`;
+    if (/not found|404/i.test(msg)) return `El modelo ${MODEL} no está descargado en Ollama. Corre: ollama pull ${MODEL}`;
+    if (/timed? ?out/i.test(msg)) return "El modelo local tardó demasiado en responder. Intenta de nuevo; la primera llamada tarda más mientras carga el modelo.";
+  }
+  return msg;
 }
 
 async function procesarEventoInterno(ev: EventoEntrada, modo: Modo) {
@@ -100,19 +119,39 @@ async function procesarEventoInterno(ev: EventoEntrada, modo: Modo) {
     prompt = `Evento: tracking.\n${JSON.stringify({ evento_id: t.id, tipo: t.tipo, fuente: t.fuente, dato: t.dato, embarque_id: emb }, null, 2)}\n\nEmbarque: ${JSON.stringify(store.embarques.get(emb))}`;
   }
 
+  let resumen = "";
   if (modo === "replay") {
     const pasos = GUION[clave];
     if (!pasos) throw new Error(`No hay guion para ${clave}`);
     for (const p of pasos) llamadas.push({ tool: p.tool, r: ejecutarTool(p.tool, p.input(ctx)) });
   } else {
-    await correrClaude(prompt, ctx, llamadas);
+    resumen = await correrClaude(prompt, ctx, llamadas);
   }
   redDeSeguridad(ev, ctx, llamadas);
+  // Señal de cierre: el front sabe que el agente terminó este caso (isClosing busca "Resumen del agente").
+  store.paso({ caso_id: ctx.caso ?? ctx.emb ?? "GLOBAL", tipo: "decidio", titulo: "Resumen del agente", detalle: resumen || resumenAutomatico(ctx), data: { cierre: true, modo } });
   store.emitirEstado();
   return { ok: true, modo, case_id: store.casoActual, ref_id: ctx.caso ?? ctx.emb, llamadas: llamadas.map((l) => ({ tool: l.tool, ok: l.r.ok, regla: l.r.veredicto?.regla })) };
 }
 
-async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; r: ToolResult }[]) {
+/** Resumen de una línea del estado en que quedó el caso (cuando el modelo no escribe uno). */
+function resumenAutomatico(ctx: Ctx): string {
+  const pend = [...store.aprobaciones.values()].filter((a) => a.case_id === store.casoActual && a.estatus === "PENDIENTE");
+  const esc = store.escalamientos.filter((e) => e.caso_id === (ctx.caso ?? ctx.emb));
+  if (ctx.caso) {
+    const c = store.cotizaciones.get(ctx.caso);
+    const txt: Record<string, string> = {
+      FALTAN_DATOS: `Pedí al cliente: ${c?.faltantes.join(", ")}.`, EN_APROBACION: "Dejé los costos listos para que pricing apruebe.",
+      ENVIADA: "La cotización ya salió al cliente.", ACEPTADA: `El cliente aceptó; abrí el embarque ${c?.embarque_id}.`,
+      ESCALADA: `Pasé el caso a una persona${esc.at(-1) ? `: ${esc.at(-1)!.que_necesita}` : "."}`, RECHAZADA: "La cotización quedó rechazada.",
+    };
+    return `Terminé con ${ctx.caso}. ${(c && txt[c.estatus]) ?? ""}`.trim();
+  }
+  if (ctx.emb) return `Terminé con ${ctx.emb}. ${pend.length ? "Dejé el aviso al cliente para aprobación" : "Avisé al cliente"}${esc.length ? " y escalé a operaciones." : "."}`;
+  return "Terminé.";
+}
+
+async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; r: ToolResult }[]): Promise<string> {
   client ??= crearCliente();
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
   for (let turno = 0; turno < MAX_TURNOS; turno++) {
@@ -120,9 +159,7 @@ async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; 
     messages.push({ role: "assistant", content: resp.content });
     const usos = resp.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     if (!usos.length || resp.stop_reason !== "tool_use") {
-      const texto = resp.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(" ").trim();
-      if (texto) store.paso({ caso_id: ctx.caso ?? ctx.emb ?? "GLOBAL", tipo: "decidio", titulo: "Resumen del agente", detalle: texto });
-      return;
+      return resp.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(" ").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
     }
     const resultados: Anthropic.ToolResultBlockParam[] = usos.map((u) => {
       const r = ejecutarTool(u.name, u.input);
@@ -132,6 +169,7 @@ async function correrClaude(prompt: string, ctx: Ctx, llamadas: { tool: string; 
     messages.push({ role: "user", content: resultados });
   }
   store.paso({ caso_id: ctx.caso ?? ctx.emb ?? "GLOBAL", tipo: "error", titulo: "Límite de pasos alcanzado", detalle: `El agente usó ${MAX_TURNOS} turnos; la red de seguridad revisa el caso.` });
+  return "";
 }
 
 /** Si el LLM no escaló algo que debía escalarse, el código lo hace. Los límites no dependen del prompt. */
