@@ -4,6 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DailyPilot · Racing Cargo</title>
+    <script>
+      // Antes de pintar, para que no parpadee en el tema equivocado.
+      (function () {
+        var theme;
+        try { theme = localStorage.getItem("dailypilot-tema"); } catch (e) {}
+        document.documentElement.dataset.theme = theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

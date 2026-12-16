@@ -22,7 +22,7 @@ export function Results({ metrics: m, audit, outbox }: { metrics?: Metrics; audi
       )}
       <div className="subtabs" role="group" aria-label="Registro">
         <button aria-pressed={list === "bitacora"} onClick={() => setList("bitacora")}>Bitácora</button>
-        <button aria-pressed={list === "correos"} onClick={() => setList("correos")}>Correos del agente</button>
+        <button aria-pressed={list === "correos"} onClick={() => setList("correos")}>Correos de DailyPilot</button>
       </div>
       {list === "bitacora" ? (
         <>

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Approval, AppState, Escalation, Inbox, Shipment, SuggestedCosts, TimelineEvent, TrackingEvent } from "../types";
-import { date, dateTime, label, usd } from "../format";
+import { byName, date, dateTime, label, usd } from "../format";
 
 export type Decision = { decision: "approve" | "reject"; adjusted_sell_usd?: number; comment?: string };
 type Decide = (id: string, d: Decision) => Promise<boolean>;
@@ -203,7 +203,7 @@ export function EscalationBox({ who, what, escalation }: { who: string; what: st
       <p>{what}</p>
       {escalation && (
         <>
-          <p><strong>Por qué se detuvo el agente.</strong> {escalation.por_que_no_actuo}</p>
+          <p><strong>Por qué se detuvo DailyPilot.</strong> {byName(escalation.por_que_no_actuo)}</p>
           <div><strong>Opciones</strong><ul className="options">{escalation.opciones.map((o) => <li key={o}>{o}</li>)}</ul></div>
         </>
       )}

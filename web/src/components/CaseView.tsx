@@ -4,6 +4,7 @@ import { outcomeOf, type AgentStatus } from "../agent";
 import { buildCase, nextMove, pendingOf, STAGES, stageOf, upcomingOf, type CaseFile, type Chapter } from "../case";
 import { date, dateTime, label } from "../format";
 import { DecisionBox, EscalationBox, type Decision } from "./Decisions";
+import { Pilot } from "./Pilot";
 import { Price } from "./Records";
 import { Step, Thinking } from "./Steps";
 
@@ -80,7 +81,7 @@ function ChapterView({ chapter, outbox, status, state, defaultOpen }: {
             </ol>
           )}
           {!active && events.length > 0 && (
-            <button className="link small" onClick={() => setFull(!full)} aria-expanded={full}>{full ? "Ver solo lo importante" : `Ver el razonamiento del agente (${events.length} pasos)`}</button>
+            <button className="link small" onClick={() => setFull(!full)} aria-expanded={full}>{full ? "Ver solo lo importante" : `Ver el razonamiento de DailyPilot (${events.length} pasos)`}</button>
           )}
         </div>
       )}
@@ -136,8 +137,9 @@ export function CaseView({ id, inbox, state, timeline, status, disabled, onBack,
       {!pending.length && !working && next.group === "team" && <EscalationBox who={next.who} what={next.what} escalation={file.escalations.at(-1)} />}
       {!pending.length && !working && next.group === "agent" && item && (
         <section className="action action-agent">
+          <Pilot mood="idle" small />
           <p>{next.what}</p>
-          <button className="btn btn-primary" disabled={disabled} onClick={() => onRun(upcoming!.email ? "email" : "tracking", item.id)}>Que el agente lo atienda</button>
+          <button className="btn btn-primary" disabled={disabled} onClick={() => onRun(upcoming!.email ? "email" : "tracking", item.id)}>Que DailyPilot lo atienda</button>
         </section>
       )}
       {!pending.length && !working && next.group === "running" && <p className="waiting"><strong>{next.who}.</strong> {next.what}</p>}

@@ -84,9 +84,14 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const label = (code: string) =>
   capital(LABELS[code.toLowerCase()] ?? words(code));
 
+/** El servidor a veces escribe "el agente"; en pantalla siempre es DailyPilot. */
+export const byName = (text: string) =>
+  text.replace(/\b(del|al|el) agente\b(?! (?:aduanal|de carga))/gi, (_, a: string) =>
+    ({ del: "de ", al: "a ", el: "" })[a.toLowerCase()] + "DailyPilot");
+
 /** Cambia los identificadores técnicos (abrir_embarque, CAMBIO_ETA) por texto legible dentro de una frase. */
 export const humanize = (text: string) =>
-  /^[A-ZÁÉÍÓÚÑ_]+$/.test(text) ? label(text) : capital(text.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/gi, (w) => {
+  /^[A-ZÁÉÍÓÚÑ_]+$/.test(text) ? label(text) : capital(byName(text).replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/gi, (w) => {
     const t = LABELS[w.toLowerCase()] ?? words(w);
     return t.charAt(0).toLowerCase() + t.slice(1);
   }).replace(/\b(TRANSBORDO|OFFLOAD|CON(?= impacto))\b/g, (w) => w.toLowerCase()).replace(/^escalar$/, "Escalar a una persona"));

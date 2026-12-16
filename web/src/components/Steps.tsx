@@ -37,7 +37,7 @@ export function Step({ ev, full }: { ev: TimelineEvent; full: boolean }) {
 
 export const Thinking = ({ status }: { status: AgentStatus }) => (
   <li className="step thinking">
-    <span className="step-type live-text">Ahora</span>
-    <p>{status.thinkingSince !== null ? status.headline : "Trabajando en el siguiente paso"}<span className="dots" aria-hidden="true"><i /><i /><i /></span></p>
+    <span className="step-type live-text">DailyPilot</span>
+    <p>{status.thinkingSince !== null ? status.headline : "Estoy en el siguiente paso"}<span className="dots" aria-hidden="true"><i /><i /><i /></span></p>
   </li>
 );

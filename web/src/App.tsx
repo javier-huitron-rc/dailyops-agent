@@ -6,8 +6,10 @@ import { dateTime } from "./format";
 import { CaseView } from "./components/CaseView";
 import { Cockpit } from "./components/Cockpit";
 import type { Decision } from "./components/Decisions";
+import { Pilot } from "./components/Pilot";
 import { Queue } from "./components/Queue";
 import { Quotes, Shipments } from "./components/Records";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { Results } from "./components/Results";
 
 type View = "trabajo" | "cotizaciones" | "embarques" | "resultados";
@@ -58,14 +60,15 @@ export default function App() {
   useEffect(() => { if (lastError) setAutopilot(false); }, [lastError]);
 
   // Sin una elección de la persona: el caso en el que trabaja el agente, luego lo que hay que decidir, luego lo último.
-  const activeId = working ? ownerOf(status.caseId) : task ? ownerOf(`CASE-${task.id}`) : null;
+  const taking = starting ?? task?.id; // lo que está por tomar: responde al clic sin esperar el primer paso
+  const activeId = working ? ownerOf(status.caseId) : taking ? ownerOf(`CASE-${taking}`) : null;
   const shown = selected ?? (narrow ? null : activeId ?? toDecide[0]?.id ?? ownerOf(timeline.at(-1)?.case_id));
   const activeTitle = cases?.find((c) => c.id === activeId)?.title;
   const banner: AgentStatus =
-    task ? { ...status, mood: "working", phase: 0, headline: "Tomando el siguiente caso", detail: activeTitle ?? "", caseId: null }
-    : working ? { ...status, detail: activeTitle ?? status.detail }
-    : status.mood === "waiting" ? { ...status, headline: toDecide.length === 1 ? "Un caso necesita tu decisión" : `${toDecide.length} casos necesitan tu decisión`, detail: "El agente ya dejó todo listo." }
-    : status.mood === "idle" && toWork.length ? { ...status, detail: toWork.length === 1 ? "Hay un caso por atender." : `Hay ${toWork.length} casos por atender.` }
+    working ? { ...status, detail: activeTitle ?? status.detail }
+    : taking ? { ...status, mood: "working", phase: 0, headline: !autopilot ? "Voy con este caso" : "Voy con el siguiente caso", detail: activeTitle ?? "", caseId: null }
+    : status.mood === "waiting" ? { ...status, headline: toDecide.length === 1 ? "Necesito tu decisión en un caso" : `Necesito tu decisión en ${toDecide.length} casos`, detail: "Ya dejé todo listo para que decidas." }
+    : status.mood === "idle" && toWork.length ? { ...status, detail: toWork.length === 1 ? "Tengo un caso por atender." : `Tengo ${toWork.length} casos por atender.` }
     : status;
 
   // El clic en "atender" queda ocupado hasta que aparece el primer paso.
@@ -81,7 +84,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [notice]);
   useEffect(() => {
-    document.title = `${working ? "Trabajando · " : toDecide.length ? `(${toDecide.length}) Por decidir · ` : ""}DailyPilot`;
+    document.title = working ? "DailyPilot está trabajando" : toDecide.length ? `(${toDecide.length}) DailyPilot te espera` : "DailyPilot";
   }, [working, toDecide.length]);
 
   // El menú se cierra al hacer clic fuera o con Escape.
@@ -106,7 +109,7 @@ export default function App() {
     return ok;
   }
   const decide = (id: string, d: Decision) =>
-    attempt(() => post(`/approvals/${id}`, d), d.decision === "approve" ? "Aprobado y enviado al cliente." : "Rechazado. Quedó en la bitácora.");
+    attempt(() => post(`/approvals/${id}`, d), d.decision === "approve" ? "Gracias. Ya se lo envié al cliente." : "Entendido, no lo envío. Lo anoté en la bitácora.");
 
   function open(id: string) { setSelected(id); setView("trabajo"); window.scrollTo({ top: 0 }); }
   function follow() { setSelected(null); setView("trabajo"); }
@@ -115,7 +118,7 @@ export default function App() {
     if (!confirmReset) return setConfirmReset(true);
     if (menu.current) menu.current.open = false;
     setConfirmReset(false); setAutopilot(false); setStarting(null); follow();
-    attempt(() => post("/reset"), "Todo volvió al inicio.");
+    attempt(() => post("/reset"), "Listo, empecemos de nuevo.");
   };
 
   return (
@@ -126,13 +129,14 @@ export default function App() {
           <nav aria-label="Secciones">
             {VIEWS.map(([id, text]) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>{text}</button>)}
           </nav>
+          <ThemeToggle />
           <details className="menu" ref={menu}>
             <summary>Opciones de la demo</summary>
             <div className="menu-list">
               <p className="small muted">{health && (health.mode === "live" ? "Con Claude" : "Modo guion")}{state?.sim_now && ` · reloj ${dateTime(state.sim_now)}`}</p>
               <button disabled={!connected} onClick={fromMenu(() => { setAutopilot(false); follow(); attempt(() => post("/run/demo")); })}><strong>Correr la demo completa</strong><span>Recorre todo y aprueba los precios por ti</span></button>
               <button disabled={!connected} onClick={fromMenu(() => { follow(); attempt(() => post("/run/clock", { hours: 24 })); })}><strong>Avanzar 24 horas</strong><span>Simula un día para ver los recordatorios</span></button>
-              <button disabled={!connected} onClick={fromMenu(() => attempt(() => post("/pause", { paused: !paused })))}><strong>{paused ? "Reanudar al agente" : "Pausar al agente"}</strong><span>{paused ? "Vuelve a actuar" : "No actúa en ningún caso"}</span></button>
+              <button disabled={!connected} onClick={fromMenu(() => attempt(() => post("/pause", { paused: !paused })))}><strong>{paused ? "Reanudar a DailyPilot" : "Pausar a DailyPilot"}</strong><span>{paused ? "Vuelve a actuar" : "No actúa en ningún caso"}</span></button>
               <button disabled={!connected} onClick={reset}><strong>{confirmReset ? "Sí, borrar el avance" : "Reiniciar"}</strong><span>{confirmReset ? "Haz clic otra vez para confirmar" : "Regresa todo al inicio"}</span></button>
             </div>
           </details>
@@ -142,7 +146,7 @@ export default function App() {
           {connected && paused && <button className="btn btn-beam" onClick={() => attempt(() => post("/pause", { paused: false }))}>Reanudar</button>}
           {autopilot
             ? <button className="btn btn-ghost" onClick={() => setAutopilot(false)}>{working || task ? "Detener después de este" : "Dejar de avanzar solo"}</button>
-            : available && !working && !paused && <button className={`btn ${toDecide.length ? "btn-ghost" : "btn-beam"}`} onClick={() => { follow(); setAutopilot(true); }}>{timeline.length ? "Seguir trabajando" : "Empezar a trabajar"}</button>}
+            : available && !working && !paused && <button className={`btn ${toDecide.length ? "btn-ghost" : "btn-beam"}`} onClick={() => { follow(); setAutopilot(true); }}>{timeline.length ? "Que DailyPilot siga" : "Que DailyPilot empiece"}</button>}
           {toDecide.length > 0 && !(view === "trabajo" && toDecide.some((c) => c.id === shown)) && (
             <button className="btn btn-decide" onClick={() => open(toDecide[0].id)}>{toDecide.length === 1 ? "Decidir" : `Decidir (${toDecide.length})`}</button>
           )}
@@ -159,13 +163,14 @@ export default function App() {
                 onBack={() => setSelected(null)} onRun={start} onDecide={decide} />
             ) : (
               <div className="welcome">
-                <h2>Así trabaja DailyPilot</h2>
+                <h2>Hola, soy DailyPilot</h2>
+                <p>Llevo las cotizaciones y los embarques contigo. Así nos repartimos el trabajo:</p>
                 <ol>
-                  <li><strong>El agente atiende</strong> los correos y avisos de tracking, uno por uno.</li>
-                  <li><strong>Tú decides</strong> los precios y los avisos delicados. Nada de eso sale sin tu aprobación.</li>
-                  <li><strong>El equipo recibe</strong> lo que el agente no debe resolver solo.</li>
+                  <li><strong>Yo atiendo</strong> los correos y avisos de tracking, uno por uno.</li>
+                  <li><strong>Tú decides</strong> los precios y los avisos delicados. No envío nada de eso sin tu aprobación.</li>
+                  <li><strong>El equipo recibe</strong> lo que no debo resolver solo.</li>
                 </ol>
-                <p className="muted">Empieza con el botón de arriba, o abre un caso de la lista para atenderlo tú a tu ritmo.</p>
+                <p className="muted">Usa el botón de arriba para que empiece, o abre un caso de la lista y pídeme solo ese.</p>
               </div>
             )}
           </main>
@@ -181,6 +186,7 @@ export default function App() {
 
       {notice && (
         <div className={`toast${notice.bad ? " is-bad" : ""}`} role={notice.bad ? "alert" : "status"}>
+          {!notice.bad && <Pilot mood="idle" small />}
           <span>{notice.text}</span>
           <button className="link" onClick={() => setNotice(null)}>Cerrar</button>
         </div>
