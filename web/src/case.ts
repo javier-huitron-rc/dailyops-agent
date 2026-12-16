@@ -1,6 +1,6 @@
 // Junta todo lo que pertenece a un mismo asunto: hilo de correos, cotización, embarque y tracking.
 import type { AppState, Email, Escalation, Inbox, OutboxEmail, Quote, Shipment, TimelineEvent, TrackingEvent } from "./types";
-import { isReady } from "./agent";
+import { isReady, isSummary, outcomeOf } from "./agent";
 import { label, route } from "./format";
 
 export type Chapter = { caseId: string; email?: Email; tracking?: TrackingEvent; events: TimelineEvent[] };
@@ -31,7 +31,7 @@ export function buildCase(id: string, inbox: Inbox | null, state: AppState | nul
   const refs = new Set([quote?.id, shipment?.id].filter(Boolean));
   const own = new Set([...emails, ...trackings].map((x) => `CASE-${x.id}`));
 
-  // Primero lo que el agente ya trabajó, en el orden en que ocurrió; al final, solo lo siguiente por atender.
+  // Los correos van por hora de llegada, aunque se atiendan en otro orden. Después, tracking y revisiones como ocurrieron.
   const byCase = new Map<string, TimelineEvent[]>();
   for (const ev of timeline) if (own.has(ev.case_id) || refs.has(ev.ref_id)) byCase.set(ev.case_id, [...(byCase.get(ev.case_id) ?? []), ev]);
   const chapter = (caseId: string): Chapter => ({
@@ -42,6 +42,12 @@ export function buildCase(id: string, inbox: Inbox | null, state: AppState | nul
   const open = rest.filter((x) => !x.processed);
   const upcoming = open.find((x) => ("thread_id" in x ? isReady(x, quotes) : x.available !== false));
   const ordered = [...rest.filter((x) => x.processed).map((x) => `CASE-${x.id}`), ...byCase.keys(), ...open.filter((x) => x === upcoming || x.id === id).map((x) => `CASE-${x.id}`)];
+
+  const received = new Map(emails.map((e) => [`CASE-${e.id}`, Date.parse(e.received_at)]));
+  ordered.sort((a, b) => {
+    const x = received.get(a) ?? Infinity, y = received.get(b) ?? Infinity;
+    return x === y ? 0 : x - y;
+  });
 
   const root = emails.find((e) => e.id === thread);
   const place = shipment ?? quote;
@@ -83,7 +89,7 @@ export function nextMove(file: CaseFile, state: AppState | null): Next {
     ? { group: "decide", who: label(pending.role), what: "Aprobar o rechazar el precio.", short: "Aprobar el precio" }
     : { group: "decide", who: label(pending.role), what: "Aprobar el aviso al cliente.", short: "Aprobar el aviso al cliente" };
 
-  if (chapters.some((c) => c.events.at(-1)?.type === "error"))
+  if (chapters.some((c) => c.events.findLast((e) => !isSummary(e))?.type === "error"))
     return { group: "team", who: "El equipo", what: "DailyPilot no pudo terminar este caso. Revisen el error en la historia.", short: "DailyPilot tuvo un error" };
   const escalation = file.escalations.at(-1);
   if (escalation && (quote?.status === "escalada" || shipment?.status === "en_riesgo")) {
@@ -94,6 +100,11 @@ export function nextMove(file: CaseFile, state: AppState | null): Next {
   if (waiting) return waiting.email
     ? { group: "agent", who: "DailyPilot", what: file.quote ? "El cliente respondió. DailyPilot puede continuar." : "Llegó una solicitud nueva. DailyPilot puede atenderla.", short: file.quote ? "El cliente respondió" : "Solicitud nueva" }
     : { group: "agent", who: "DailyPilot", what: "Llegó un aviso de tracking. DailyPilot puede revisarlo.", short: label(waiting.tracking!.event_type) };
+
+  // El modelo cerró el caso sin actuar ni escalar: no debe quedarse esperando en silencio.
+  const lastWorked = chapters.filter((c) => c.events.length).sort((a, b) => a.events.at(-1)!.id.localeCompare(b.events.at(-1)!.id)).at(-1);
+  if (lastWorked && outcomeOf(lastWorked.events, [])?.text === "Sin acción")
+    return { group: "team", who: "El equipo", what: "DailyPilot leyó el último mensaje, pero terminó sin dar el siguiente paso. Revisen su resumen en la historia.", short: "Terminó sin actuar: revisar" };
 
   if (shipment) return { group: "running", who: "DailyPilot", what: "Vigila el tracking y avisa si algo cambia.", short: "En viaje, sin pendientes" };
   switch (quote?.status) {

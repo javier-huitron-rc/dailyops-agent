@@ -72,7 +72,7 @@ export const place = (code: string) => PLACES[code] ?? code;
 export const route = (x: { origin: string; destination: string }) =>
   `${place(x.origin) || "Sin origen"} → ${place(x.destination) || "Sin destino"}`;
 
-/** Traduce los errores de la API de Claude a algo accionable. */
+/** Traduce los errores del modelo a algo accionable. */
 export const explainError = (detail = "") =>
   /\b401\b|x-api-key|authentication/i.test(detail) ? "Anthropic rechazó la llave de API. Revisa ANTHROPIC_API_KEY en .env y reinicia el servidor."
   : /\b429\b|rate.?limit/i.test(detail) ? "Claude recibió demasiadas solicitudes. Espera un momento antes de seguir."

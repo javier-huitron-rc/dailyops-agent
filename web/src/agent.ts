@@ -1,5 +1,4 @@
-// Deduce qué está haciendo el agente a partir de los eventos. El backend no manda una señal de "terminé".
-import { useEffect, useState } from "react";
+// Traduce los eventos y el estado del servidor a lo que DailyPilot está haciendo.
 import type { AppState, Approval, Email, Inbox, Quote, TimelineEvent } from "./types";
 import { explainError, humanize, label } from "./format";
 
@@ -32,7 +31,7 @@ function say(ev: TimelineEvent) {
   const inline = /^.[a-záéíóúñ]/.test(title) ? title.charAt(0).toLowerCase() + title.slice(1) : title;
   switch (ev.type) {
     case "detectado": return `Estoy leyendo ${ev.case_id.startsWith("CASE-EML") ? "un correo" : "un aviso"}`;
-    case "decidio": return DOING[ev.title.split(":")[0]] ?? (isClosing(ev) ? "Terminé con este caso" : title);
+    case "decidio": return DOING[ev.title.split(":")[0]] ?? (isSummary(ev) ? "Terminé con este caso" : title);
     case "herramienta": return "Estoy consultando los datos";
     case "hecho_solo": return `Listo: ${inline}`;
     case "espera_aprobacion": return "Dejé esto listo para tu decisión";
@@ -42,8 +41,6 @@ function say(ev: TimelineEvent) {
     default: return "No pude terminar este caso";
   }
 }
-
-const STALE_MS = 90_000;
 
 const phaseOf = (ev: TimelineEvent) =>
   ev.type === "detectado" ? 0
@@ -56,8 +53,8 @@ const isFromApproval = (ev: TimelineEvent) =>
   ev.type === "aprobado" || ["COTIZACION_APROBADA"].includes(ev.data?.regla ?? "") ||
   (ev.type === "hecho_solo" && ev.data?.regla === "AVISO_CON_IMPACTO");
 
-const isClosing = (ev: TimelineEvent) =>
-  ev.type === "error" || ev.title === "Resumen del agente" || ev.data?.regla === "RED_DE_SEGURIDAD" || ev.case_id.startsWith("CASE-RELOJ");
+/** El último evento de cada caso: un resumen de cómo quedó. */
+export const isSummary = (ev: TimelineEvent) => ev.data?.cierre === true || ev.title === "Resumen del agente";
 
 export function caseTitle(caseId: string, inbox: Inbox | null) {
   const id = caseId.replace(/^CASE-/, "");
@@ -81,41 +78,35 @@ export function outcomeOf(events: TimelineEvent[], approvals: Approval[]): Outco
     case "espera_aprobacion": return { text: "Espera decisión", tone: "wait" };
     case "aprobado": return { text: "Decidido", tone: "good" };
     case "hecho_solo": return { text: "Hecho", tone: "good" };
-    default: return null;
+    // Terminó sin hacer nada con consecuencias: alguien tiene que verlo.
+    default: return events.some(isSummary) ? { text: "Sin acción", tone: "wait" } : null;
   }
 }
 
-type Input = {
-  timeline: TimelineEvent[]; inbox: Inbox | null; state: AppState | null;
-  playing: boolean; connected: boolean; live: boolean;
-};
+type Input = { timeline: TimelineEvent[]; inbox: Inbox | null; state: AppState | null; playing: boolean; connected: boolean };
 
-export function useAgentStatus({ timeline, inbox, state, playing, connected, live }: Input): AgentStatus {
+/** `state.running` dice en qué caso está DailyPilot, tarde lo que tarde el modelo. */
+export function useAgentStatus({ timeline, inbox, state, playing, connected }: Input): AgentStatus {
   const last = timeline.at(-1);
-  const lastOwn = timeline.findLast((e) => !isFromApproval(e));
-  const age = lastOwn ? Date.now() - Date.parse(lastOwn.ts) : Infinity;
-  const thinking = connected && live && !playing && !!lastOwn && !isClosing(lastOwn) && age < STALE_MS;
-
-  // Si Claude nunca cierra el caso, hay que volver a evaluar para salir de "pensando".
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (!thinking) return;
-    const t = setTimeout(() => tick((n) => n + 1), Math.max(0, STALE_MS - age) + 50);
-    return () => clearTimeout(t);
-  }, [thinking, lastOwn?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const running = state?.running;
+  // Una aprobación de otro caso puede llegar a media tarea: no debe mover la pantalla de lugar.
+  const interruption = !!running && !!last && last.case_id !== running.case_id && isFromApproval(last);
 
   const still = { phase: null, caseId: null, thinkingSince: null };
   if (!connected) return { ...still, mood: "offline", headline: "DailyPilot está sin conexión", detail: "Se reconecta solo en cuanto vuelva el servidor." };
-  if (playing && last) return {
+  if (playing && last && !interruption) return {
     mood: last.type === "error" ? "error" : "working", phase: phaseOf(last), caseId: last.case_id, thinkingSince: null,
     headline: say(last),
     detail: caseTitle(last.case_id, inbox),
   };
-  if (thinking) return {
-    mood: "working", phase: 1, caseId: lastOwn.case_id, thinkingSince: Date.parse(lastOwn.ts),
-    headline: lastOwn.type === "detectado" ? "Estoy entendiendo qué piden" : "Estoy pensando el siguiente paso",
-    detail: caseTitle(lastOwn.case_id, inbox),
-  };
+  if (running) {
+    const step = timeline.findLast((e) => e.case_id === running.case_id);
+    return {
+      mood: "working", phase: 1, caseId: running.case_id, thinkingSince: Date.parse(step?.ts ?? running.since),
+      headline: !step || step.type === "detectado" ? "Estoy entendiendo qué piden" : "Estoy pensando el siguiente paso",
+      detail: caseTitle(running.case_id, inbox),
+    };
+  }
   if (state?.paused) return { ...still, mood: "paused", headline: "Estoy en pausa", detail: "No haré nada hasta que me reanudes." };
   if (last?.type === "error") return { ...still, mood: "error", headline: "No pude terminar este caso", detail: explainError(last.detail), caseId: last.case_id };
 

@@ -31,7 +31,7 @@ function useNarrow() {
 export default function App() {
   const narrow = useNarrow();
   const { health, inbox, state, timeline, audit, connected, playing } = useAgent();
-  const status = useAgentStatus({ timeline, inbox, state, playing, connected, live: health?.mode === "live" });
+  const status = useAgentStatus({ timeline, inbox, state, playing, connected });
   const [view, setView] = useState<View>("trabajo");
   const [selected, setSelected] = useState<string | null>(null); // null = la pantalla sigue al agente
   const [starting, setStarting] = useState<string | null>(null);
@@ -49,24 +49,26 @@ export default function App() {
 
   // Piloto automático: toma el siguiente asunto cuando el agente queda libre. Ante un error se apaga solo.
   const available = connected && !paused ? nextTask(inbox, state) : null;
-  const task = autopilot && !playing && !working && !starting ? available : null;
+  const task = autopilot && !playing && !working && !starting && !state?.queued ? available : null;
   const taskId = task?.id;
   useEffect(() => {
     if (!task) return;
-    const t = setTimeout(async () => { if (!(await start(task.kind, task.id))) setAutopilot(false); }, 1400);
+    const t = setTimeout(async () => { if (!(await start(task.kind, task.id))) setAutopilot(false); }, 2600); // deja leer cómo quedó el caso antes de pasar al siguiente
     return () => clearTimeout(t);
   }, [taskId]); // eslint-disable-line react-hooks/exhaustive-deps
   const lastError = timeline.at(-1)?.type === "error" ? timeline.at(-1)!.id : null;
   useEffect(() => { if (lastError) setAutopilot(false); }, [lastError]);
 
   // Sin una elección de la persona: el caso en el que trabaja el agente, luego lo que hay que decidir, luego lo último.
-  const taking = starting ?? task?.id; // lo que está por tomar: responde al clic sin esperar el primer paso
-  const activeId = working ? ownerOf(status.caseId) : taking ? ownerOf(`CASE-${taking}`) : null;
-  const shown = selected ?? (narrow ? null : activeId ?? toDecide[0]?.id ?? ownerOf(timeline.at(-1)?.case_id));
+  // `starting` responde al clic sin esperar el primer paso. Entre un caso y otro se queda el que acaba de terminar.
+  const lastId = ownerOf(timeline.at(-1)?.case_id);
+  const activeId = working ? ownerOf(status.caseId) : starting ? ownerOf(`CASE-${starting}`) : null;
+  const shown = selected ?? (narrow ? null : activeId ?? (task ? lastId : null) ?? toDecide[0]?.id ?? lastId);
   const activeTitle = cases?.find((c) => c.id === activeId)?.title;
   const banner: AgentStatus =
     working ? { ...status, detail: activeTitle ?? status.detail }
-    : taking ? { ...status, mood: "working", phase: 0, headline: !autopilot ? "Voy con este caso" : "Voy con el siguiente caso", detail: activeTitle ?? "", caseId: null }
+    : starting ? { ...status, mood: "working", phase: 0, headline: autopilot ? "Voy con el siguiente caso" : "Voy con este caso", detail: activeTitle ?? "", caseId: null }
+    : task ? { ...status, mood: "working", phase: null, headline: timeline.length ? "Terminé con este caso" : "Voy con el primer caso", detail: `Sigue: ${cases?.find((c) => c.id === ownerOf(`CASE-${task.id}`))?.title ?? "otro caso"}`, caseId: null }
     : status.mood === "waiting" ? { ...status, headline: toDecide.length === 1 ? "Necesito tu decisión en un caso" : `Necesito tu decisión en ${toDecide.length} casos`, detail: "Ya dejé todo listo para que decidas." }
     : status.mood === "idle" && toWork.length ? { ...status, detail: toWork.length === 1 ? "Tengo un caso por atender." : `Tengo ${toWork.length} casos por atender.` }
     : status;
@@ -133,7 +135,7 @@ export default function App() {
           <details className="menu" ref={menu}>
             <summary>Opciones de la demo</summary>
             <div className="menu-list">
-              <p className="small muted">{health && (health.mode === "live" ? "Con Claude" : "Modo guion")}{state?.sim_now && ` · reloj ${dateTime(state.sim_now)}`}</p>
+              <p className="small muted">{health && (health.provider_label ?? (health.mode === "live" ? "Con Claude" : "Modo guion"))}{state?.sim_now && ` · reloj ${dateTime(state.sim_now)}`}</p>
               <button disabled={!connected} onClick={fromMenu(() => { setAutopilot(false); follow(); attempt(() => post("/run/demo")); })}><strong>Correr la demo completa</strong><span>Recorre todo y aprueba los precios por ti</span></button>
               <button disabled={!connected} onClick={fromMenu(() => { follow(); attempt(() => post("/run/clock", { hours: 24 })); })}><strong>Avanzar 24 horas</strong><span>Simula un día para ver los recordatorios</span></button>
               <button disabled={!connected} onClick={fromMenu(() => attempt(() => post("/pause", { paused: !paused })))}><strong>{paused ? "Reanudar a DailyPilot" : "Pausar a DailyPilot"}</strong><span>{paused ? "Vuelve a actuar" : "No actúa en ningún caso"}</span></button>

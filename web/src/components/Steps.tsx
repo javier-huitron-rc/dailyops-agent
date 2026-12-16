@@ -1,5 +1,5 @@
 import type { TimelineEvent, TimelineType } from "../types";
-import type { AgentStatus } from "../agent";
+import { isSummary, type AgentStatus } from "../agent";
 import { explainError, humanize, label, time } from "../format";
 
 const TYPE: Record<TimelineType, { text: string; tone: string }> = {
@@ -14,14 +14,17 @@ const TYPE: Record<TimelineType, { text: string; tone: string }> = {
   error: { text: "Error", tone: "bad" },
 };
 
+/** El modelo a veces escribe su resumen en Markdown y lo encabeza con "Resumen:". */
+const plain = (text: string) => text.replace(/\*\*|__|^#+\s*/gm, "").replace(/^\s*resumen:?\s*/i, "").trim();
+
 export function Step({ ev, full }: { ev: TimelineEvent; full: boolean }) {
-  const t = TYPE[ev.type] ?? { text: label(ev.type), tone: "info" };
-  const detail = ev.type === "error" ? explainError(ev.detail) : ev.detail && humanize(ev.detail);
+  const t = isSummary(ev) ? { text: "Resumen", tone: "info" } : TYPE[ev.type] ?? { text: label(ev.type), tone: "info" };
+  const detail = ev.type === "error" ? explainError(ev.detail) : ev.detail && humanize(isSummary(ev) ? plain(ev.detail) : ev.detail);
   return (
     <li className={`step tone-${t.tone}`}>
       <span className="step-type">{t.text}</span>
       <div className="step-main">
-        <p className="step-title">{humanize(ev.title)}</p>
+        {!isSummary(ev) && <p className={`step-title${["decidio", "herramienta"].includes(ev.type) ? " is-quiet" : ""}`}>{humanize(ev.title)}</p>}
         {detail && <p className="step-detail">{detail}</p>}
         {full && ev.data?.nivel && (
           <p className="small muted">

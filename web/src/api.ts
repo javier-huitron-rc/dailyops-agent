@@ -67,7 +67,7 @@ export function useAgent() {
         }
         setTimeline((t) => merge(t, [item.event]));
         if (document.hidden || calm.matches) continue;
-        timer = setTimeout(pump, queue.length > 24 ? 120 : queue.length > 12 ? 320 : 650);
+        timer = setTimeout(pump, queue.length > 24 ? 150 : queue.length > 12 ? 400 : 900);
         setPlaying(true);
         return;
       }

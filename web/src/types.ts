@@ -67,6 +67,7 @@ export type Metrics = {
 export type AppState = {
   quotes: Quote[]; shipments: Shipment[]; approvals: Approval[]; outbox: OutboxEmail[];
   metrics?: Metrics; escalations?: Escalation[]; paused?: boolean; sim_now?: string;
+  running?: { case_id: string; since: string } | null; queued?: number;
 };
 
 export type TimelineType =
@@ -84,4 +85,4 @@ export type AuditEntry = {
   nivel: string; regla: string; hizo: string; resultado: string; aprobo?: string;
 };
 
-export type Health = { ok: boolean; mode: "live" | "replay"; model?: string };
+export type Health = { ok: boolean; mode: "live" | "replay"; model?: string; provider_label?: string };

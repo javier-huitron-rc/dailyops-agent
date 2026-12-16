@@ -15,8 +15,8 @@ export function Cockpit({ status, children }: { status: AgentStatus; children?: 
     <section className={`cockpit mood-${mood}`} aria-label="DailyPilot ahora">
       <Pilot mood={mood} />
       <div className="now">
-        <p className="now-headline" role="status"><span key={headline} className="swap">{headline}</span>{thinkingSince !== null && <Elapsed since={thinkingSince} />}</p>
-        <p className="now-detail">{detail}</p>
+        <p className="now-headline" role="status"><span key={headline} className="swap">{headline}</span></p>
+        <p className="now-detail">{detail}{thinkingSince !== null && <Elapsed since={thinkingSince} />}</p>
       </div>
       {phase !== null && (
         <div className="route" aria-hidden="true">

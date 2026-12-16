@@ -14,9 +14,6 @@ const DETAIL: Record<string, string> = {
   pieces: "Bultos", weight_kg: "Peso (kg)", source: "Fuente",
 };
 
-/** Lo que tuvo consecuencias; el razonamiento completo se abre aparte. */
-const KEY_STEPS = ["hecho_solo", "espera_aprobacion", "aprobado", "escalo", "bloqueado", "error"];
-
 function Message({ from, when, subject, body, mine }: { from: string; when: string; subject: string; body: string; mine?: boolean }) {
   return (
     <article className={`message${mine ? " is-mine" : ""}`}>
@@ -54,7 +51,8 @@ function ChapterView({ chapter, outbox, status, state, defaultOpen }: {
   const { caseId, email, tracking, events } = chapter;
   const active = status.mood === "working" && status.caseId === caseId;
   const open = active || (choice ?? defaultOpen);
-  const visible = full ? events : events.filter((e) => KEY_STEPS.includes(e.type) || (active && e === events.at(-1)));
+  // "Detectado" repite el correo que ya se ve arriba; todo lo demás se queda en la historia.
+  const visible = full ? events : events.filter((e) => e.type !== "detectado");
   const outcome = outcomeOf(events, state?.approvals ?? []);
   const when = email?.received_at ?? events[0]?.ts;
 
@@ -81,7 +79,7 @@ function ChapterView({ chapter, outbox, status, state, defaultOpen }: {
             </ol>
           )}
           {!active && events.length > 0 && (
-            <button className="link small" onClick={() => setFull(!full)} aria-expanded={full}>{full ? "Ver solo lo importante" : `Ver el razonamiento de DailyPilot (${events.length} pasos)`}</button>
+            <button className="link small" onClick={() => setFull(!full)} aria-expanded={full}>{full ? "Ocultar niveles y reglas" : "Ver niveles y reglas"}</button>
           )}
         </div>
       )}
