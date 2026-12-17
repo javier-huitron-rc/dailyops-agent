@@ -8,8 +8,10 @@ function Elapsed({ since }: { since: number }) {
   return <span className="elapsed" aria-hidden="true">{Math.max(0, Math.round((now - since) / 1000))} s</span>;
 }
 
-/** Qué hace el agente ahora y, a la derecha, lo único que conviene hacer en este momento. */
-export function Cockpit({ status, children }: { status: AgentStatus; children?: ReactNode }) {
+export type CockpitStat = { label: string; value: number | string; tone: "live" | "wait" | "bad" | "info" };
+
+/** Qué hace el agente ahora, un resumen de la carga y, a la derecha, lo único que conviene hacer en este momento. */
+export function Cockpit({ status, stats = [], children }: { status: AgentStatus; stats?: CockpitStat[]; children?: ReactNode }) {
   const { mood, phase, headline, detail, thinkingSince } = status;
   return (
     <section className={`cockpit mood-${mood}`} aria-label="DailyPilot ahora">
@@ -17,6 +19,11 @@ export function Cockpit({ status, children }: { status: AgentStatus; children?: 
       <div className="now">
         <p className="now-headline" role="status"><span key={headline} className="swap">{headline}</span></p>
         <p className="now-detail">{detail}{thinkingSince !== null && <Elapsed since={thinkingSince} />}</p>
+        {stats.length > 0 && (
+          <ul className="cockpit-stats" aria-label="Resumen">
+            {stats.map((s) => <li key={s.label} className={`stat stat-${s.tone}${s.value === 0 ? " is-zero" : ""}`}><strong>{s.value}</strong> {s.label}</li>)}
+          </ul>
+        )}
       </div>
       {phase !== null && (
         <div className="route" aria-hidden="true">

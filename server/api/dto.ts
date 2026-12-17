@@ -21,11 +21,25 @@ function hiloDe(c: any): string {
   return m ? data.correos.find((x) => x.escenario === m[1] && !x.en_respuesta_a)?.id ?? c.id : c.id;
 }
 
+/** Etiqueta para la demo: marca los casos raros para que se reconozcan en pantalla. El agente nunca la ve. */
+const ETIQUETAS: Record<string, { label: string; tone: "bad" | "wait" | "info" }> = {
+  CASO_RARO: { label: "Caso raro · riesgo", tone: "bad" },
+  EXTRA_ACEPTACION_DUDOSA: { label: "Caso raro · remitente dudoso", tone: "bad" },
+  EXTRA_FUERA_DE_RANGO: { label: "Caso raro · precio fuera de rango", tone: "wait" },
+  EXTRA_SIN_RESPUESTA: { label: "Sin respuesta del cliente", tone: "wait" },
+};
+const ETIQUETA_TRACKING: Record<string, { label: string; tone: "bad" | "wait" | "info" }> = {
+  OFFLOAD: { label: "Incidencia · offload", tone: "bad" },
+  TRANSBORDO: { label: "Incidencia · transbordo", tone: "wait" },
+  CAMBIO_VUELO: { label: "Incidencia · cambio de vuelo", tone: "wait" },
+};
+
 export const emailDTO = (c: any) => ({
   id: c.id, thread_id: hiloDe(c), from: c.de, to: c.para, subject: resolverTexto(c.asunto), body: c.cuerpo,
   received_at: c.recibido, processed: store.procesados.has(c.id),
   // false = la dirección no es un contacto registrado de ningún cliente (el front no debe titularlo "El cliente respondió").
   known_sender: !!clientePorCorreo(c.de),
+  demo_tag: ETIQUETAS[c.escenario] ?? null,
 });
 
 const TIPO_TRACKING: Record<string, string> = {
@@ -47,6 +61,7 @@ export const trackingDTO = (t: any, i: number) => {
     },
     processed: store.procesados.has(t.id),
     available: !!(shp && store.embarques.has(shp)),   // extra: el embarque ya existe y se puede procesar
+    demo_tag: ETIQUETA_TRACKING[t.tipo] ?? null,
   };
 };
 
@@ -148,3 +163,25 @@ export const inboxDTO = () => ({
   emails: data.correos.filter((c) => llego(c.id)).map(emailDTO),
   tracking: data.tracking.map(trackingDTO).filter((t) => llego(t.id)),
 });
+
+/** Histórico de cotizaciones (solo consulta): la base contra la que DailyPilot compara cada tarifa nueva. */
+export function historicoDTO() {
+  const lugar = (c: string) => (data.ubicaciones as any[]).find((u) => u.codigo === c)?.nombre ?? c;
+  const cliente = (id: string) => (data.clientes as any[]).find((x) => x.id === id)?.razon_social ?? id;
+  const transportista = (id: string) => (data.transportistas as any[]).find((x) => x.id === id)?.nombre ?? id;
+  return [...(data.historico as any[])].sort((a, b) => b.fecha.localeCompare(a.fecha)).map((h) => {
+    const aereo = h.modo === "AEREO";
+    const equipo = aereo ? `${h.peso_cobrable_kg} kg cobrables · ${h.servicio ?? "STD"}${h.tipo_envio === "PAQUETERIA" ? " · paquetería" : ""}`
+      : h.modalidad === "LCL" ? `LCL · ${h.wm} W/M` : (h.contenedores ?? []).map((k: any) => `${k.cantidad}x${k.tipo}`).join(" + ");
+    // Lo que compara el agente: total por equipo (FCL), por W/M (LCL) o por kg cobrable (aéreo).
+    const unidad = aereo ? "USD/kg" : h.modalidad === "LCL" ? "USD/W/M" : "USD";
+    const valor = aereo ? Math.round((h.costo_total_usd / h.peso_cobrable_kg) * 1000) / 1000 : h.modalidad === "LCL" ? Math.round((h.costo_total_usd / h.wm) * 100) / 100 : h.costo_total_usd;
+    return {
+      id: h.id, date: h.fecha, route_id: h.ruta_id, mode: aereo ? "aereo" : "maritimo", direction: String(h.direccion).toLowerCase(),
+      origin: lugar(h.origen), destination: lugar(h.destino), client: cliente(h.cliente), carrier: transportista(h.transportista),
+      equipment: equipo, weight_range: h.rango_peso ?? null, service: h.servicio ?? null,
+      cost_total_usd: h.costo_total_usd, sell_usd: h.precio_venta_usd, margin_pct: Math.round(h.margen * 1000) / 10,
+      compared_value: valor, compared_unit: unidad, status: String(h.estatus).toLowerCase(), response_hours: h.tiempo_respuesta_horas,
+    };
+  });
+}

@@ -253,7 +253,7 @@ test("Un mismo hilo se atiende en orden aunque lleguen juntos", async () => {
 });
 
 test("Demo con llegadas: todo llega, se atiende en paralelo y termina igual que la secuencial", async () => {
-  process.env.ARRIVAL_MS = "5"; process.env.APPROVE_MS = "5";
+  process.env.ARRIVAL_MS = "5"; process.env.APPROVE_MS = "5"; process.env.REPLY_DELAY_MS = "5";
   const { correrLlegadas } = await import("../agent/loop.js");
   await correrLlegadas("replay", (id) => resolverAprobacion(id, "APROBAR", "demo"));
   assert.equal(store.llegadas?.size, 14);   // 13 que llegan + EML-009 precargado

@@ -388,6 +388,18 @@ export function listoParaAtender(id: string): boolean {
 
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Depende de algo previo: una respuesta del cliente o el tracking de un embarque que aún no existe al empezar. */
+function depende(id: string): boolean {
+  if (id.startsWith("TRK-")) return /^\{\{/.test(data.tracking.find((x) => x.id === id)?.embarque ?? "");
+  return !!data.correos.find((x) => x.id === id)?.en_respuesta_a;
+}
+/** ¿El agente sigue trabajando en ese hilo? (la respuesta se cuenta desde que terminó, no desde que empezó) */
+function hiloOcupado(id: string): boolean {
+  if (id.startsWith("TRK-")) return false;
+  const raiz = raizHilo(data.correos.find((x) => x.id === id));
+  return [...store.trabajando.keys()].some((c) => c.startsWith("CASE-EML-") && raizHilo(data.correos.find((x) => x.id === c.slice(5))) === raiz);
+}
+
 /**
  * Demo con llegadas: cada ARRIVAL_MS entra un correo o aviso a la bandeja; lo que ya está listo se atiende en paralelo
  * (un asunto no se mezcla consigo mismo). Pricing "aprueba" los precios tras APPROVE_MS. Al final avanza el reloj 24 h.
@@ -414,14 +426,25 @@ async function repartir(modo: Modo, aprobar: ((id: string) => void) | null, sesi
   const porLlegar = ORDEN_LLEGADAS.filter((id) => !store.procesados.has(id));
   const lanzados = new Set<string>();
   const vistaAprobacion = new Map<string, number>();
+  // Una respuesta del cliente (o el tracking de un embarque recién abierto) no llega en cuanto se puede: llega un rato
+  // después de que DailyPilot terminó de pedir datos o de enviar la cotización, como pasaría en la realidad.
+  const esperaRespuesta = Number(process.env.REPLY_DELAY_MS ?? 12000);
+  const listoDesde = new Map<string, number>();
   let proxima = Date.now();
 
   while (vivo()) {
     const ahora = Date.now();
+    for (const id of porLlegar) {
+      if (depende(id) && !listoDesde.has(id) && listoParaAtender(id) && !hiloOcupado(id)) listoDesde.set(id, ahora);
+    }
+    const puedeLlegar = (id: string) => !depende(id) || (listoDesde.has(id) && ahora - listoDesde.get(id)! >= esperaRespuesta);
     if (porLlegar.length && ahora >= proxima) {
-      store.llegadas!.add(porLlegar.shift()!);
-      proxima = ahora + llegadaMs;
-      store.emitirEstado();
+      const i = porLlegar.findIndex(puedeLlegar);   // si la siguiente respuesta aún no toca, llega otro correo antes
+      if (i >= 0) {
+        store.llegadas!.add(porLlegar.splice(i, 1)[0]);
+        proxima = ahora + llegadaMs;
+        store.emitirEstado();
+      }
     }
     // Pricing aprueba los precios pendientes después de un momento (en la demo no hay una persona real).
     for (const a of store.aprobaciones.values()) {
@@ -439,7 +462,9 @@ async function repartir(modo: Modo, aprobar: ((id: string) => void) | null, sesi
     }
     const libre = store.trabajando.size === 0 && store.enCola === 0;
     const preciosPendientes = [...store.aprobaciones.values()].some((a) => a.estatus === "PENDIENTE" && a.tipo === "ENVIAR_COTIZACION");
-    if (!porLlegar.length && libre && !preciosPendientes && !algoListo && !store.pausaGlobal) break;
+    // Termina cuando ya no hay nada que pueda llegar ni atenderse (una respuesta cuya cotización se escaló ya no llegará).
+    const quedaPorLlegar = porLlegar.some((id) => !depende(id) || listoParaAtender(id));
+    if (!quedaPorLlegar && libre && !preciosPendientes && !algoListo && !store.pausaGlobal) break;
     await dormir(300);
   }
 }

@@ -16,6 +16,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const post = <T = unknown>(path: string, body: unknown = {}) =>
   request<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
+/** Pausa entre pasos en pantalla (ms). Se puede cambiar con VITE_STEP_MS en .env. */
+const STEP_MS = Number(import.meta.env.VITE_STEP_MS ?? 1600);
+
 const merge = (a: TimelineEvent[], b: TimelineEvent[]) => {
   const seen = new Set(a.map((e) => e.id));
   return [...a, ...b.filter((e) => !seen.has(e.id))];
@@ -67,7 +70,8 @@ export function useAgent() {
         }
         setTimeline((t) => merge(t, [item.event]));
         if (document.hidden || calm.matches) continue;
-        timer = setTimeout(pump, queue.length > 24 ? 150 : queue.length > 12 ? 400 : 900);
+        // Ritmo de presentación: un paso cada ~1.6 s para que se pueda narrar. Solo acelera si se juntan muchísimos.
+        timer = setTimeout(pump, queue.length > 60 ? 500 : STEP_MS);
         setPlaying(true);
         return;
       }

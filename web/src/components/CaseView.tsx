@@ -7,6 +7,7 @@ import { DecisionBox, EscalationBox, type Decision } from "./Decisions";
 import { Pilot } from "./Pilot";
 import { Price } from "./Records";
 import { Step, Thinking } from "./Steps";
+import { Tag, Tags } from "./Tag";
 import { Inicial, useAparece } from "../appear";
 
 const DETAIL: Record<string, string> = {
@@ -65,7 +66,7 @@ function ChapterView({ chapter, outbox, status, state, defaultOpen }: {
   return (
     <li className="chapter">
       <button className="chapter-head" aria-expanded={open} disabled={active} onClick={() => setChoice(!open)}>
-        <span className="chapter-title">{chapterTitle(chapter)}</span>
+        <span className="chapter-title">{chapterTitle(chapter)}{(email?.demo_tag ?? tracking?.demo_tag) && <> <Tag tag={(email?.demo_tag ?? tracking?.demo_tag)!} /></>}</span>
         {when && <span className="small muted">{dateTime(when)}</span>}
         <span className={`chapter-state ${active ? "live-text" : `tone-${outcome?.tone ?? "info"}`}`}>{active ? "Trabajando" : outcome?.text ?? ((email ?? tracking)?.processed ? "Atendido" : "Por atender")}</span>
       </button>
@@ -138,6 +139,7 @@ export function CaseView({ id, inbox, state, timeline, status, disabled, onBack,
       <button className="link back" onClick={onBack}>Todos los casos</button>
       <header>
         <h2>{file.title}</h2>
+        <Tags tags={file.chapters.map((c) => c.email?.demo_tag ?? c.tracking?.demo_tag)} />
         <p className="small muted">{[file.contact, base && (base.mode === "aereo" ? "Aéreo" : "Marítimo"), quote?.id ?? shipment?.quote_id, shipment?.id].filter(Boolean).join(" · ")}</p>
       </header>
 

@@ -1,5 +1,5 @@
 // Junta todo lo que pertenece a un mismo asunto: hilo de correos, cotización, embarque y tracking.
-import type { AppState, Email, Escalation, Inbox, OutboxEmail, Quote, Shipment, TimelineEvent, TrackingEvent } from "./types";
+import type { AppState, DemoTag, Email, Escalation, Inbox, OutboxEmail, Quote, Shipment, TimelineEvent, TrackingEvent } from "./types";
 import { isReady, isSummary, outcomeOf } from "./agent";
 import { label, route } from "./format";
 
@@ -130,7 +130,7 @@ export const pendingOf = ({ quote, shipment }: CaseFile, state: AppState | null)
 export const upcomingOf = (file: CaseFile) =>
   file.chapters.find((c) => { const x = c.email ?? c.tracking; return x && !x.processed && c.events.length === 0; });
 
-export type CaseSummary = { id: string; title: string; group: Group; short: string; caseIds: Set<string>; updated: number };
+export type CaseSummary = { id: string; title: string; group: Group; short: string; caseIds: Set<string>; updated: number; first: number; tags: DemoTag[] };
 
 /** Un renglón por asunto, no por correo. */
 export function listCases(inbox: Inbox | null, state: AppState | null, timeline: TimelineEvent[]): CaseSummary[] {
@@ -140,10 +140,17 @@ export function listCases(inbox: Inbox | null, state: AppState | null, timeline:
   const fromMail = new Set(quotes.filter((q) => threads.some((e) => e.id === q.source_email_id)).map((q) => q.id));
   const roots = [...threads.map((e) => e.id), ...(state?.shipments ?? []).filter((s) => !fromMail.has(s.quote_id)).map((s) => s.id)];
   const order = new Map(timeline.map((e, i) => [e.case_id, i]));
+  const firstSeen = new Map<string, number>();
+  timeline.forEach((e, i) => { if (!firstSeen.has(e.case_id)) firstSeen.set(e.case_id, i); });
   return roots.map((id) => {
     const file = buildCase(id, inbox, state, timeline);
     const next = nextMove(file, state);
     const caseIds = new Set(file.chapters.map((c) => c.caseId));
-    return { id, title: file.title, group: next.group, short: next.short, caseIds, updated: Math.max(-1, ...[...caseIds].map((c) => order.get(c) ?? -1)) };
+    return {
+      id, title: file.title, group: next.group, short: next.short, caseIds,
+      updated: Math.max(-1, ...[...caseIds].map((c) => order.get(c) ?? -1)),
+      first: Math.min(Number.MAX_SAFE_INTEGER, ...[...caseIds].map((c) => firstSeen.get(c) ?? Number.MAX_SAFE_INTEGER)),
+      tags: file.chapters.map((c) => c.email?.demo_tag ?? c.tracking?.demo_tag).filter((t): t is DemoTag => !!t),
+    };
   });
 }

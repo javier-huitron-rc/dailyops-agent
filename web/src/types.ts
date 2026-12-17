@@ -1,15 +1,20 @@
 // Tipos de CONTRATO.md más los campos extra que documenta server/README.md.
 
+/** Etiqueta de la demo (casos raros e incidencias). */
+export type DemoTag = { label: string; tone: "bad" | "wait" | "info" };
+
 export type Email = {
   id: string; thread_id: string; from: string; to: string; subject: string; body: string;
   received_at: string; processed?: boolean;
   /** false: la dirección no es contacto registrado de ningún cliente. */
   known_sender?: boolean;
+  demo_tag?: DemoTag | null;
 };
 
 export type TrackingEvent = {
   id: string; shipment_id: string; event_type: string; received_at: string;
   details: Record<string, unknown>; processed?: boolean; available?: boolean;
+  demo_tag?: DemoTag | null;
 };
 
 export type Inbox = { emails: Email[]; tracking: TrackingEvent[] };

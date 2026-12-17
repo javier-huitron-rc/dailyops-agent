@@ -4,7 +4,7 @@ import { data, store, bus } from "./store.js";
 import { encolar, precargar, modoAgente, correrDemo, correrLlegadas, casoDe, crearCliente, proveedor, modelo, esLocal, Cancelado, type EventoEntrada } from "./agent/loop.js";
 import { resolverAprobacion } from "./domain/actions.js";
 import { resolverEmbarque } from "./tools/index.js";
-import { approvalDTO, inboxDTO, stateDTO } from "./api/dto.js";
+import { approvalDTO, historicoDTO, inboxDTO, stateDTO } from "./api/dto.js";
 import { rutaMcp, configurarPuerto, modeloClaudeCode, pingClaudeCode } from "./agent/claudeCode.js";
 import { resumenSubagentes } from "./agent/agentes.js";
 
@@ -40,6 +40,8 @@ app.get("/api/health", (_req, res) => {
 app.get("/api/inbox", (_req, res) => { res.json(inboxDTO()); });
 app.get("/api/state", (_req, res) => { res.json(stateDTO()); });
 app.get("/api/timeline", (_req, res) => { res.json(store.timeline); });
+// Extra: histórico de cotizaciones, solo consulta.
+app.get("/api/history", (_req, res) => { res.json(historicoDTO()); });
 
 app.post("/api/run/email/:id", (req: Request<{ id: string }>, res) => {
   const { id } = req.params;

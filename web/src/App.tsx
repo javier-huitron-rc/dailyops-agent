@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { post, useAgent } from "./api";
 import { isSummary, nextTask, useAgentStatus, type AgentStatus } from "./agent";
+import { personaActiva } from "./appear";
 import { listCases } from "./case";
 import { dateTime } from "./format";
 import { CaseView } from "./components/CaseView";
@@ -8,13 +9,14 @@ import { Cockpit } from "./components/Cockpit";
 import type { Decision } from "./components/Decisions";
 import { Pilot } from "./components/Pilot";
 import { Queue } from "./components/Queue";
+import { History } from "./components/History";
 import { Quotes, Shipments } from "./components/Records";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Results } from "./components/Results";
 
-type View = "trabajo" | "cotizaciones" | "embarques" | "resultados";
+type View = "trabajo" | "cotizaciones" | "embarques" | "historico" | "resultados";
 type Notice = { text: string; bad?: boolean };
-const VIEWS: [View, string][] = [["trabajo", "Trabajo"], ["cotizaciones", "Cotizaciones"], ["embarques", "Embarques"], ["resultados", "Resultados"]];
+const VIEWS: [View, string][] = [["trabajo", "Trabajo"], ["cotizaciones", "Cotizaciones"], ["embarques", "Embarques"], ["historico", "Histórico"], ["resultados", "Resultados"]];
 
 /** En pantallas angostas se ve la lista o un caso, no ambos. Mismo corte que en styles.css. */
 function useNarrow() {
@@ -77,7 +79,8 @@ export default function App() {
     // Sigue abierto si alguno de sus capítulos tiene pasos y todavía no llega su resumen a la pantalla.
     return !!file && [...file.caseIds].some((cid) => { const evs = timeline.filter((e) => e.case_id === cid); return evs.length > 0 && !evs.some(isSummary); });
   };
-  if (!unfinished(sticky.current)) sticky.current = rawActive;
+  // No cambiamos de caso mientras la persona está usando la pantalla (por ejemplo, a punto de aprobar).
+  if (!sticky.current || (!unfinished(sticky.current) && !personaActiva())) sticky.current = rawActive;
   const activeId = working || liveAgent.size ? sticky.current ?? rawActive : rawActive;
   const shown = selected ?? (narrow ? null : activeId ?? (task ? lastId : null) ?? toDecide[0]?.id ?? lastId);
   const activeTitle = cases?.find((c) => c.id === activeId)?.title;
@@ -133,6 +136,8 @@ export default function App() {
 
   function open(id: string) { setSelected(id); setView("trabajo"); window.scrollTo({ top: 0 }); }
   function follow() { setSelected(null); setView("trabajo"); }
+  // Leer el caso (scroll, toque, teclado o clic) lo deja fijo: la pantalla ya no salta a lo que haga el agente.
+  const pin = () => { if (shown && selected !== shown) setSelected(shown); };
   const fromMenu = (action: () => void) => () => { if (menu.current) menu.current.open = false; action(); };
   const reset = () => {
     if (!confirmReset) return setConfirmReset(true);
@@ -145,7 +150,8 @@ export default function App() {
     <div className="app">
       <div className="bridge">
         <header className="topbar">
-          <h1>DailyPilot</h1>
+          <h1 className="brand"><span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M3 4l18 8-18 8 4-8z" fill="currentColor" /></svg></span>DailyPilot</h1>
+          {health && <span className={`mode-chip${connected ? "" : " is-off"}`} title="Quién toma las decisiones">{connected ? (health.provider_label ?? health.mode).replace(/^Con /, "").replace(/\s*\(Claude Code\)$/, "") : "Sin conexión"}</span>}
           <nav aria-label="Secciones">
             {VIEWS.map(([id, text]) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>{text}</button>)}
           </nav>
@@ -161,7 +167,11 @@ export default function App() {
             </div>
           </details>
         </header>
-        <Cockpit status={banner}>
+        <Cockpit status={banner} stats={[
+          { label: "En proceso", value: liveAgent.size || (working ? 1 : 0), tone: "live" },
+          { label: "Por decidir", value: toDecide.length, tone: "wait" },
+          { label: "Con el equipo", value: cases?.filter((c) => c.group === "team").length ?? 0, tone: "bad" },
+        ]}>
           {working && activeId && (shown !== activeId || view !== "trabajo") && <button className="btn btn-ghost" onClick={() => narrow ? open(activeId) : follow()}>Ver qué hace</button>}
           {connected && paused && <button className="btn btn-beam" onClick={() => attempt(() => post("/pause", { paused: false }))}>Reanudar</button>}
           {autopilot
@@ -177,7 +187,7 @@ export default function App() {
         <div className={`work${selected ? " has-selection" : ""}`}>
           <Queue cases={cases} shown={shown} activeId={activeId} liveAgent={liveAgent} activity={liveAgent.size > 1 ? liveAgent.get(activeId ?? "") ?? status.headline : banner.headline} onSelect={open} />
           {/* Al interactuar con un caso se queda fijo, para que el agente no lo cambie a media decisión. */}
-          <main className="panel" onPointerDown={() => shown && setSelected(shown)} onFocusCapture={() => shown && setSelected(shown)}>
+          <main className="panel" onPointerDown={pin} onFocusCapture={pin} onWheel={pin} onTouchMove={pin} onKeyDown={pin}>
             {shown ? (
               <CaseView key={shown} id={shown} inbox={inbox} state={state} timeline={timeline} status={status} disabled={!connected || paused || !!starting}
                 onBack={() => setSelected(null)} onRun={start} onDecide={decide} />
@@ -186,11 +196,11 @@ export default function App() {
                 <h2>Hola, soy DailyPilot</h2>
                 <p>Llevo las cotizaciones y los embarques contigo. Así nos repartimos el trabajo:</p>
                 <ol>
-                  <li><strong>Yo atiendo</strong> los correos y avisos de tracking, uno por uno.</li>
+                  <li><strong>Yo atiendo</strong> los correos y avisos de tracking conforme llegan, varios a la vez: un agente cotiza y otro sigue los embarques.</li>
                   <li><strong>Tú decides</strong> los precios y los avisos delicados. No envío nada de eso sin tu aprobación.</li>
                   <li><strong>El equipo recibe</strong> lo que no debo resolver solo.</li>
                 </ol>
-                <p className="muted">Usa el botón de arriba para que empiece, o abre un caso de la lista y pídeme solo ese.</p>
+                <p className="muted">Presiona <strong>Que DailyPilot empiece</strong> y los correos empezarán a llegar.</p>
               </div>
             )}
           </main>
@@ -200,6 +210,7 @@ export default function App() {
         <main className="panel single">
           {view === "cotizaciones" && <div className="page"><h2>Cotizaciones</h2><Quotes items={state?.quotes ?? []} timeline={timeline} onOpen={(id) => open(caseOf(id))} /></div>}
           {view === "embarques" && <div className="page"><h2>Embarques</h2><Shipments items={state?.shipments ?? []} onOpen={(id) => open(caseOf(id))} /></div>}
+          {view === "historico" && <div className="page"><h2>Histórico de cotizaciones</h2><History /></div>}
           {view === "resultados" && <Results metrics={state?.metrics} audit={audit} outbox={state?.outbox ?? []} />}
         </main>
       )}
